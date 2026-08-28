@@ -11,3 +11,57 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum RoleName {
+  OWNER
+  MANAGER
+  CASHIER
+  WAITER
+  KITCHEN
+}
+
+model Restaurant {
+  id                String   @id @default(cuid())
+  name              String
+  address           String?
+  gstin             String?
+  taxRate           Decimal  @db.Decimal(5, 2)
+  taxInclusive      Boolean  @default(false)
+  serviceChargeRate Decimal? @db.Decimal(5, 2)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  users User[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  restaurantId String
+  name         String
+  email        String?   @unique
+  phone        String?
+  passwordHash String
+  role         RoleName
+  isActive     Boolean   @default(true)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  restaurant  Restaurant            @relation(fields: [restaurantId], references: [id])
+  resetTokens PasswordResetToken[]
+
+  @@index([restaurantId, role])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
