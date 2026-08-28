@@ -5,6 +5,56 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-28 — Milestone 1 complete: project scaffold, Prisma 7 driver-adapter setup
+- **RMS app lives in `rms/` subdirectory**, not repo root. This repository (`sania-qureshi05/chatbot`)
+  already contains an unrelated Python lead-capture chatbot demo (`agent.py`, `main.py`,
+  `knowledge_base.json`, `requirements.txt`, root `README.md`). Rather than deleting that project or
+  colliding with it, the RMS build is fully contained under `rms/` — its own `package.json`,
+  `node_modules`, `.next`, etc. All paths in this and future decisions are relative to `rms/` unless
+  stated otherwise.
+- **Auth library choice deferred to Milestone 2** per the kickoff brief's own instruction — not yet
+  decided; will be logged when M2 starts.
+- **Prisma 7, not 6** — `pnpm add prisma`/`@prisma/client` resolved to the `latest` dist-tag, which is
+  currently `8.0.0-rc.12` (a release candidate). Pinned both packages to `7.10.0`, the last stable
+  (non-RC) release, since a production restaurant system shouldn't run on an RC ORM.
+- **Prisma 7 requires an explicit driver adapter** — the new `prisma-client` generator (replacing the
+  old `prisma-client-js` generator) no longer bundles a query engine binary; `PrismaClient` must be
+  constructed with a driver adapter. Installed `pg` + `@prisma/adapter-pg` and wired them in
+  `lib/prisma.ts` (a singleton, dev-mode-safe per Next.js hot-reload convention). This is a real
+  architectural shift from the Prisma 5/6 assumptions implicit in `06-database-schema.md`'s generic
+  "Prisma schema syntax" framing — the schema/model shape documented there is unaffected, only the
+  client construction code differs.
+  Generator block: `provider = "prisma-client"`, `output = "../lib/generated/prisma"` (gitignored,
+  regenerated via `pnpm db:generate` / on `prisma migrate dev`).
+  Prisma 7 also introduces `prisma7.config.ts` (replacing the `datasource.url` env-only pattern) for
+  the CLI's own datasource/migration-path config — kept as generated, untouched beyond what
+  `prisma init` produced.
+- **Local Postgres for `docker compose up`** — `docker-compose.yml` (in `rms/`) runs `postgres:16-alpine`
+  with a fixed `rms`/`rms`/`rms` user/password/db, matching `.env.example`. (Docker itself wasn't
+  available inside this build sandbox — the equivalent locally-installed PostgreSQL 16 package was
+  used to verify connectivity and run `prisma migrate dev`/`prisma generate` instead; the
+  docker-compose path is what real dev/CI environments should use and is untested by that substitution
+  beyond "the connection string and schema work against Postgres 16.")
+- **No first migration file exists yet** — M1's Prisma schema has no models (by design — see
+  `11-development-roadmap.md` M1: "empty Prisma schema, first migration (no models yet)"), and Prisma
+  does not generate an empty migration folder when there is no schema diff to apply. `prisma migrate
+  dev --name init` ran successfully and reported "Already in sync." The actual first real migration
+  will be created in Milestone 3 once models exist.
+- **Package manager: pnpm**, per the kickoff brief's own `pnpm lint && pnpm typecheck && pnpm test`
+  instruction. Added `format`, `format:check`, `typecheck`, `db:generate`, `db:migrate`, `db:seed`
+  npm scripts; `test` will be added once Vitest is introduced (Milestone 2, per
+  `12-testing-strategy.md`'s unit-test requirements for that milestone).
+- **Prettier added** on top of the `create-next-app` ESLint scaffold (`eslint-config-prettier` to
+  avoid rule conflicts), since the kickoff brief's per-milestone checklist assumes formatting is
+  enforced from the start.
+- **Kept Prisma's auto-generated AI-agent skill docs** (`.agents/skills/`, `.claude/skills/`,
+  `.windsurf/skills/`, `skills-lock.json`) that `prisma init` installs by default in Prisma 7 —
+  official Prisma-authored reference material for Prisma CLI/Client usage, harmless to keep, useful
+  for later milestones. Excluded from Prettier via `.prettierignore` since they're vendored, not
+  authored here.
+- **Font: Inter** (via `next/font/google`), per `07-ui-ux-system.md`'s typography spec, replacing
+  `create-next-app`'s default Geist/Geist Mono.
+
 ### 2026-08-29 — Zomato/Swiggy order aggregation moved from Future to Should Have
 Reviewed a UI reference (dashboard/POS/KDS/tables mockup) alongside a request to support
 delivery-aggregator orders. Confirmed current integration reality: neither platform offers a

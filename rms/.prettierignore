@@ -1,0 +1,8 @@
+.next
+lib/generated
+node_modules
+pnpm-lock.yaml
+.agents
+.claude
+.windsurf
+skills-lock.json
