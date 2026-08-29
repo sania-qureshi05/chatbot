@@ -50,10 +50,18 @@ const CAN_BILL = (order: Pick<SerializedOrderDetail, "source" | "paymentStatus" 
   order.paymentStatus !== "REFUNDED" &&
   order.status !== "CANCELLED";
 
+/** An aggregator order that arrived with autoAcceptAggregatorOrders off waits in
+ * NEW for a human accept/reject — Accept reuses the same send-to-kitchen endpoint
+ * POS orders use (NEW -> CONFIRMED is the same transition either way), and Reject
+ * reuses the same cancel endpoint, just labeled for this context. */
+const isPendingAggregatorOrder = (order: Pick<SerializedOrderDetail, "source" | "status">) =>
+  order.source !== "POS" && order.status === "NEW";
+
 export function OrderDetailView({ order: initialOrder }: { order: SerializedOrderDetail }) {
   const router = useRouter();
   const [order, setOrder] = useState(initialOrder);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
   const [holdOpen, setHoldOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,6 +87,20 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
     setBusy(false);
     if (!res.ok) {
       setError((await res.json())?.error?.message ?? "Could not mark the order served.");
+      return;
+    }
+    const { data } = await res.json();
+    setOrder(data);
+    router.refresh();
+  }
+
+  async function acceptOrder() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/orders/${order.id}/send-to-kitchen`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) {
+      setError((await res.json())?.error?.message ?? "Could not accept the order.");
       return;
     }
     const { data } = await res.json();
@@ -164,30 +186,43 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
           <div>
             <div className="mb-2 text-xs font-medium text-muted-foreground">Status</div>
             <div className="flex flex-wrap gap-2">
-              {order.status === "HELD" && (
-                <Button size="sm" variant="outline" disabled={busy} onClick={resume}>
-                  Resume order
-                </Button>
-              )}
-              {order.status === "READY" && (
-                <Button size="sm" disabled={busy} onClick={markServed}>
-                  Mark served
-                </Button>
-              )}
-              {order.status === "CONFIRMED" && (
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => setHoldOpen(true)}>
-                  Hold order
-                </Button>
-              )}
-              {CAN_CANCEL.has(order.status) && (
-                <Button size="sm" variant="destructive" disabled={busy} onClick={() => setCancelOpen(true)}>
-                  Cancel order
-                </Button>
-              )}
-              {CAN_BILL(order) && (
-                <Button size="sm" variant="outline" disabled={busy} onClick={requestBill}>
-                  Request bill
-                </Button>
+              {isPendingAggregatorOrder(order) ? (
+                <>
+                  <Button size="sm" disabled={busy} onClick={acceptOrder}>
+                    Accept order
+                  </Button>
+                  <Button size="sm" variant="destructive" disabled={busy} onClick={() => setRejectOpen(true)}>
+                    Reject order
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {order.status === "HELD" && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={resume}>
+                      Resume order
+                    </Button>
+                  )}
+                  {order.status === "READY" && (
+                    <Button size="sm" disabled={busy} onClick={markServed}>
+                      Mark served
+                    </Button>
+                  )}
+                  {order.status === "CONFIRMED" && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => setHoldOpen(true)}>
+                      Hold order
+                    </Button>
+                  )}
+                  {CAN_CANCEL.has(order.status) && (
+                    <Button size="sm" variant="destructive" disabled={busy} onClick={() => setCancelOpen(true)}>
+                      Cancel order
+                    </Button>
+                  )}
+                  {CAN_BILL(order) && (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={requestBill}>
+                      Request bill
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -235,6 +270,33 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
             const { data } = await res.json();
             setOrder(data);
             setCancelOpen(false);
+            router.refresh();
+          }}
+        />
+      )}
+
+      {rejectOpen && (
+        <ReasonDialog
+          title="Reject order"
+          confirmLabel="Confirm rejection"
+          destructive
+          onClose={() => setRejectOpen(false)}
+          onConfirm={async (reason) => {
+            setBusy(true);
+            setError(null);
+            const res = await fetch(`/api/orders/${order.id}/cancel`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ reason }),
+            });
+            setBusy(false);
+            if (!res.ok) {
+              setError((await res.json())?.error?.message ?? "Could not reject the order.");
+              return;
+            }
+            const { data } = await res.json();
+            setOrder(data);
+            setRejectOpen(false);
             router.refresh();
           }}
         />

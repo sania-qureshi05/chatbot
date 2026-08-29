@@ -5,6 +5,82 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 9.5 complete: Aggregator Orders (Zomato/Swiggy, mock webhook)
+- **Per-restaurant webhook URL, `POST /api/webhooks/[channel]/[restaurantId]`**, since a real
+  aggregator delivery carries no session cookie and needs some way to resolve which restaurant
+  it's for. The path segment identifies the tenant; an HMAC signature (see below) authenticates
+  the request. `channel` is validated against `ZOMATO`/`SWIGGY` at the route (400 for anything
+  else, e.g. `ubereats`) rather than trusting it into the `OrderSource` enum unchecked.
+- **HMAC-SHA256 signature verification over the raw request body**, header
+  `x-webhook-signature`, per-channel secret from env (`ZOMATO_WEBHOOK_SECRET`/
+  `SWIGGY_WEBHOOK_SECRET`), `node:crypto` `createHmac` + `timingSafeEqual`. Verification happens
+  before JSON parsing, against `request.text()`, not a re-`JSON.stringify`'d body — signing a
+  re-serialized body would silently break on any key-order/whitespace difference between what
+  the partner actually sent and what we'd reconstruct. Missing or empty secret, missing header,
+  or a mismatched signature all fail closed with 401. `.env.example` already carried empty
+  placeholders for both secrets (anticipated back when Zomato/Swiggy was moved to Should Have —
+  see the 2026-08-29 "moved from Future to Should Have" entry above); this milestone fills them
+  in for real (dev) and test envs.
+- **Idempotency keyed on the existing DB unique constraint `@@unique([source, externalOrderId])`
+  on `Order`**, not a separate dedup table. A retried delivery (same `externalOrderId` on the
+  same channel) looks up the existing order and returns it with `200 { deduped: true }` instead
+  of erroring or creating a duplicate — matches how real webhook providers expect "already
+  processed" to be handled (2xx, not a 409/500 that triggers their own retry storm). A fresh
+  order returns `201 { deduped: false }`.
+- **Line items resolve through `ChannelMenuMapping`, scoped by channel** — the payload's
+  `externalItemId` (a partner-side SKU) is looked up as `(channel, externalItemId)`, never
+  trusted as a direct `menuItemId`. An unmapped external ID, or a mapping whose `isActive` is
+  false (which cascades from `MenuItem.isAvailable` — see below) or whose underlying menu item
+  is unavailable/deleted, rejects the whole order with 400 rather than silently dropping the
+  line — a partial order is worse than a rejected one here, since the partner's own retry/alert
+  logic expects an explicit failure it can act on.
+- **`unitPrice = mapping.channelPrice ?? mapping.menuItem.basePrice`** — commission-adjusted
+  channel pricing when set, falling back to the normal dine-in price. Confirmed live: a
+  `ZM-10021` (Butter Chicken, channel price ₹420 vs base ₹380) smoke-test order priced at 420,
+  not 380.
+- **Aggregator orders are `orderType: "TAKEAWAY"`, `paymentStatus: "PAID"` always, with a
+  synthetic `Payment` row (`method: "OTHER"`, `referenceNo: externalOrderId`)** — Zomato/Swiggy
+  settle with the restaurant on their own schedule; from the restaurant's own books the order is
+  already paid for at ingestion time, there's no in-house payment step to record. `discount` is
+  always `null` (aggregators don't send restaurant-side discounts) and totals still go through
+  the same `calcTotals` from `billing.ts` used everywhere else, so tax/service-charge/round-off
+  logic isn't duplicated for this one path.
+- **`initialStatus = restaurant.autoAcceptAggregatorOrders ? "CONFIRMED" : "NEW"`** — confirmed
+  live both ways: with the (default-true) setting on, an order lands `CONFIRMED` and is
+  immediately visible on the kitchen queue with no human step; with it off, the order sits `NEW`
+  awaiting a human Accept/Reject.
+- **Accept/Reject reuse the existing `send-to-kitchen` and `cancel` order endpoints** rather
+  than new API surface — `NEW → CONFIRMED` and `NEW → CANCELLED` are the same transitions
+  regardless of `Order.source`, so `isValidOrderTransition` already allows both; only
+  `order-detail.tsx` needed new branching (an `isPendingAggregatorOrder` helper swaps the normal
+  Resume/Serve/Hold/Cancel/Request-bill row for just Accept/Reject while an aggregator order is
+  sitting in `NEW`). Confirmed live: Accept moves `NEW → CONFIRMED`; Reject (through the same
+  reason-required `ReasonDialog` as Cancel, audit-logged the same way) moves `NEW → CANCELLED`.
+- **createdById attributed to the restaurant's first active MANAGER, falling back to OWNER** —
+  every `Order` requires a `createdById` and there's no human at a POS terminal for an
+  aggregator order; matches the same attribution the seed script already uses for its own
+  historical aggregator orders, so live-ingested and seeded aggregator orders look identical in
+  reporting.
+- **Mock status-sync-to-channel is a stub hooked into the existing kitchen-status-transition
+  service (`kitchen.ts`'s `advanceOrderItemStatus`), not a separate webhook-specific code path**
+  — `syncOrderStatusToChannel()` currently just `console.log`s; fires only on the transitions
+  into `PREPARING` and `READY` (matching `rms-demo.jsx`'s own trigger points exactly — not on the
+  initial accept-into-`CONFIRMED`, and not on every transition). Real partner integration later
+  is a change to that one function's body, not a new call site.
+- **Out-of-stock propagation to `ChannelMenuMapping.isActive` needed no new work** — confirmed
+  this was already built in Milestone 5+6's `toggleAvailability` (`menu.ts`), which already
+  cascades `MenuItem.isAvailable` changes onto every mapping's `isActive`. The M9.5 roadmap line
+  for this was already satisfied before this milestone started.
+- **Live smoke-tested against the running dev server**, not just the automated test suite: a
+  correctly-signed webhook POST for `ZM-10021` created a real `CONFIRMED`/`PAID` order visible
+  on `/api/kitchen/queue`; a retried delivery of the same payload came back `deduped: true` with
+  the DB still holding exactly one `Order` row; toggling `autoAcceptAggregatorOrders` off and
+  ingesting a second order landed it in `NEW`; that order was then Accepted (→ `CONFIRMED`) and
+  a third was Rejected (→ `CANCELLED`) through the real order-detail endpoints. DB reseeded to a
+  clean state afterward.
+
+---
+
 ### 2026-08-29 — Milestone 18 complete: Dashboard polish, plus an editability audit
 - **`getDashboardSummary` now takes `(restaurantId, days)` and returns the full landing
   aggregate** matching `rms-demo.jsx`'s `Dashboard` component: KPI row, a per-day sales-trend

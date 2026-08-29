@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/serviceError";
 import { ORDER_INCLUDE } from "@/lib/services/orders";
+import { syncOrderStatusToChannel } from "@/lib/services/channelSync";
 import type { OrderStatus } from "@/lib/generated/prisma/enums";
 
 /** Orders visible on Kitchen Display — sent to the kitchen but not yet fully served,
@@ -74,6 +75,16 @@ export async function advanceOrderItemStatus(params: {
 
     if (nextOrderStatus && nextOrderStatus !== item.order.status) {
       await tx.order.update({ where: { id: item.orderId }, data: { status: nextOrderStatus } });
+      // Matches rms-demo.jsx's own sync trigger exactly: PREPARING and READY are the
+      // two order-status changes that get pushed back to the platform, not every
+      // transition (e.g. not the initial accept into CONFIRMED).
+      if (nextOrderStatus === "PREPARING" || nextOrderStatus === "READY") {
+        syncOrderStatusToChannel({
+          source: item.order.source,
+          externalOrderId: item.order.externalOrderId,
+          status: nextOrderStatus,
+        });
+      }
     }
 
     return tx.order.findUniqueOrThrow({ where: { id: item.orderId }, include: ORDER_INCLUDE });
