@@ -75,3 +75,23 @@ export async function createMenuItem(params: {
     },
   });
 }
+
+export async function createIngredient(params: {
+  restaurantId: string;
+  name?: string;
+  unit?: string;
+  currentStock?: number;
+  reorderThreshold?: number;
+  costPerUnit?: number;
+}) {
+  return testDb.ingredient.create({
+    data: {
+      restaurantId: params.restaurantId,
+      name: params.name ?? "Test Ingredient",
+      unit: params.unit ?? "g",
+      currentStock: params.currentStock ?? 1000,
+      reorderThreshold: params.reorderThreshold ?? 100,
+      costPerUnit: params.costPerUnit ?? 0.1,
+    },
+  });
+}

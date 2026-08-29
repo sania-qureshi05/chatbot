@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/serviceError";
 import { writeAuditLog } from "@/lib/services/auditLog";
 import { ORDER_INCLUDE, isValidOrderTransition } from "@/lib/services/orders";
+import { deductStockForOrder } from "@/lib/services/inventory";
 import { Prisma } from "@/lib/generated/prisma/client";
 import type { PaymentMethod } from "@/lib/generated/prisma/enums";
 
@@ -18,9 +19,10 @@ const PAID_EPSILON = new Decimal("0.01");
  * total. Reaching PAID auto-completes the order and frees its table when doing so is a
  * valid transition (i.e. the kitchen has already finished — READY or SERVED); if not,
  * the payment still records and the order stays wherever it is, since a bill can
- * legitimately be settled at a different moment than the food is finished. Stock is
- * NOT deducted here — that's InventoryTransaction plumbing Milestone 12 builds; wiring
- * it into order completion is deferred there rather than reached into early. */
+ * legitimately be settled at a different moment than the food is finished. Reaching
+ * COMPLETED also deducts recipe-linked stock (lib/services/inventory.ts's
+ * deductStockForOrder, from Milestone 12), inside the same transaction as the
+ * completion write. */
 export async function recordPayment(params: {
   restaurantId: string;
   orderId: string;
@@ -69,6 +71,14 @@ export async function recordPayment(params: {
         status: canComplete ? "COMPLETED" : undefined,
       },
     });
+
+    if (canComplete) {
+      await deductStockForOrder(tx, {
+        restaurantId: params.restaurantId,
+        orderId: order.id,
+        actingUserId: params.actingUserId,
+      });
+    }
 
     if (canComplete && order.tableId) {
       await tx.restaurantTable.update({ where: { id: order.tableId }, data: { status: "AVAILABLE" } });

@@ -5,6 +5,53 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 12 complete: Inventory
+- **`deductStockForOrder` is a direct port of `prisma/seed.ts`'s own historical-order stock
+  deduction** (recipe lookup → sum consumption per ingredient → `Decimal.min(qty,
+  currentStock)` cap → one `InventoryTransaction` per ingredient), extracted into
+  `lib/services/inventory.ts` so the seed script's one-off logic and a live order's real
+  completion path aren't two different implementations of the same rule. Wired into
+  `lib/services/payments.ts`'s `recordPayment` exactly where M11's decision log said it
+  would be, inside the same transaction as the `COMPLETED` write — resolving that
+  milestone's flagged TODO.
+- **Only base-item recipes (`variantId: null`) are modeled in the recipe editor and in
+  deduction**, not per-variant recipes — `Recipe`'s schema comment allows a variant-specific
+  override, but neither `rms-demo.jsx` nor the seed data ever use one (every seeded recipe is
+  base-item-only), so the UI and the deduction lookup both only ever read/write the base
+  recipe. A per-variant override remains possible at the schema level for a future milestone
+  to pick up; nothing here forecloses it.
+- **Recipe editing lives inside the existing Menu item edit dialog, not a separate
+  `/menu/items/:id/recipe` route** as `08-page-specifications.md` lists it. `rms-demo.jsx`
+  has no recipe-editing UI at all (recipes are static seed data in the demo), so there's no
+  UX precedent to defer to; the existing dialog already edits variants and modifier groups
+  inline the same way, and a fourth top-level menu-editing route would break that established
+  pattern for no benefit. The recipe API (`GET`/`PUT /api/menu-items/:id/recipe`) still
+  exists as real, independently-testable surface — only the page routing differs from the
+  spec's literal table.
+- **`PUT /api/menu-items/:id/recipe` is a full-replace**, mirroring M7's `updateOrderItems` —
+  simpler semantics for a short ingredient list, and it's how the dialog already talks to the
+  variants/modifiers endpoints' incremental add/remove pattern would have meant either a third
+  endpoint shape or forcing recipe lines through the same POST/DELETE-per-line style for no
+  real benefit at this list size.
+- **A manual stock adjustment that would take `currentStock` below zero is rejected outright,
+  not clamped to zero** — unlike `deductStockForOrder`'s capping (an order should still be
+  able to complete even if the kitchen ran short), a hand-entered adjustment going negative
+  is much more likely a data-entry mistake than a real event, so it surfaces as a 409 for the
+  person entering it to correct rather than silently truncating.
+- **Ingredient CRUD and stock adjustment are Owner/Manager only**, even though
+  `03-user-roles.md` describes Kitchen as allowed to "log wastage for ingredients used at
+  their station" with its own cap. That station-scoped restriction isn't modeled anywhere
+  else in this build (no concept of "ingredients used at a station"), and Kitchen can't sign
+  in at all per the kickoff's scope — adding a partial, unenforceable version of that rule
+  now would be worse than not having it; a real Kitchen-scoped wastage flow is a follow-up
+  once Kitchen logins are enabled.
+- **The Inventory Dashboard, Ingredients, and Stock Transactions pages share the single
+  existing "Inventory" nav entry** rather than each getting a top-level sidebar item — the
+  dashboard (`/inventory`) links to the other two, following the same "one nav entry, several
+  routes underneath" pattern already used for Suppliers & Purchases.
+
+---
+
 ### 2026-08-29 — Milestone 11 complete: Payments
 - **Full payment auto-completes the order and frees the table**, per M11's Definition of
   Done ("full payment closes order and frees the table") — a step further than

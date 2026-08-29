@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,12 +39,16 @@ export type SerializedMenuItem = {
   modifierGroups: ModifierGroupWithModifiers[];
 };
 
+export type SerializedIngredientOption = { id: string; name: string; unit: string };
+
 export function MenuManager({
   initialCategories,
   initialItems,
+  ingredients,
 }: {
   initialCategories: Category[];
   initialItems: SerializedMenuItem[];
+  ingredients: SerializedIngredientOption[];
 }) {
   const router = useRouter();
   const [categories, setCategories] = useState(initialCategories);
@@ -186,6 +190,7 @@ export function MenuManager({
         <ItemEditorDialog
           categories={categories}
           item={editingItem === "new" ? null : editingItem}
+          ingredients={ingredients}
           onClose={() => setEditingItem(null)}
           onSaved={async () => {
             setEditingItem(null);
@@ -244,14 +249,18 @@ function AddCategoryDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   );
 }
 
+type RecipeLine = { ingredientId: string; ingredientName: string; quantity: number };
+
 function ItemEditorDialog({
   categories,
   item,
+  ingredients,
   onClose,
   onSaved,
 }: {
   categories: Category[];
   item: SerializedMenuItem | null;
+  ingredients: SerializedIngredientOption[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -267,6 +276,65 @@ function ItemEditorDialog({
   const [variantDelta, setVariantDelta] = useState(0);
   const [modifierName, setModifierName] = useState("");
   const [modifierDelta, setModifierDelta] = useState(0);
+  const [recipeLines, setRecipeLines] = useState<RecipeLine[]>([]);
+  const [recipeIngredientId, setRecipeIngredientId] = useState(ingredients[0]?.id ?? "");
+  const [recipeQuantity, setRecipeQuantity] = useState(0);
+
+  useEffect(() => {
+    if (!item) return;
+    fetch(`/api/menu-items/${item.id}/recipe`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (!body) return;
+        setRecipeLines(
+          body.data.map(
+            (l: { ingredientId: string; quantity: string; ingredient: { name: string } }) => ({
+              ingredientId: l.ingredientId,
+              ingredientName: l.ingredient.name,
+              quantity: Number(l.quantity),
+            }),
+          ),
+        );
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id]);
+
+  async function saveRecipe(nextLines: RecipeLine[]) {
+    if (!item) return;
+    const res = await fetch(`/api/menu-items/${item.id}/recipe`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        lines: nextLines.map((l) => ({ ingredientId: l.ingredientId, quantity: l.quantity })),
+      }),
+    });
+    if (res.ok) {
+      const { data } = await res.json();
+      setRecipeLines(
+        data.map((l: { ingredientId: string; quantity: string; ingredient: { name: string } }) => ({
+          ingredientId: l.ingredientId,
+          ingredientName: l.ingredient.name,
+          quantity: Number(l.quantity),
+        })),
+      );
+    }
+  }
+
+  function addRecipeLine() {
+    if (!recipeIngredientId || recipeQuantity <= 0) return;
+    const ingredient = ingredients.find((i) => i.id === recipeIngredientId);
+    if (!ingredient) return;
+    const next = [
+      ...recipeLines.filter((l) => l.ingredientId !== recipeIngredientId),
+      { ingredientId: recipeIngredientId, ingredientName: ingredient.name, quantity: recipeQuantity },
+    ];
+    saveRecipe(next);
+    setRecipeQuantity(0);
+  }
+
+  function removeRecipeLine(ingredientId: string) {
+    saveRecipe(recipeLines.filter((l) => l.ingredientId !== ingredientId));
+  }
 
   async function submit() {
     setSaving(true);
@@ -479,6 +547,57 @@ function ItemEditorDialog({
                     Add
                   </Button>
                 </div>
+              </div>
+
+              <div className="border-t pt-3">
+                <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+                  Recipe (ingredients consumed per unit sold)
+                </div>
+                {recipeLines.length === 0 && (
+                  <p className="text-xs text-muted-foreground">No ingredients linked yet.</p>
+                )}
+                {recipeLines.map((l) => (
+                  <div key={l.ingredientId} className="flex items-center justify-between py-1 text-sm">
+                    <span>
+                      {l.ingredientName} · {l.quantity}
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={() => removeRecipeLine(l.ingredientId)}>
+                      Remove
+                    </Button>
+                  </div>
+                ))}
+                {ingredients.length > 0 ? (
+                  <div className="mt-1.5 flex gap-2">
+                    <Select
+                      value={recipeIngredientId}
+                      onValueChange={(v) => v && setRecipeIngredientId(v)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ingredients.map((i) => (
+                          <SelectItem key={i.id} value={i.id}>
+                            {i.name} ({i.unit})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      type="number"
+                      className="w-24"
+                      value={recipeQuantity}
+                      onChange={(e) => setRecipeQuantity(Number(e.target.value))}
+                    />
+                    <Button size="sm" variant="outline" onClick={addRecipeLine}>
+                      Add
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    Add ingredients on the Inventory page first.
+                  </p>
+                )}
               </div>
             </>
           )}
