@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DiscountModal, type Discount } from "@/components/orders/discount-modal";
 
 // Decimal fields arrive from the server as strings — see serialize() in
 // app/(app)/pos/page.tsx, which JSON round-trips the Prisma result.
@@ -56,8 +57,6 @@ type CartLine = {
   unitPrice: number;
   notes?: string;
 };
-
-type Discount = { type: "PERCENTAGE" | "FIXED"; value: number; reason?: string };
 
 const inr = (n: number) => `₹${n.toFixed(2)}`;
 
@@ -414,7 +413,7 @@ export function PosClient({
       {picker && <ItemPicker item={picker} onClose={() => setPicker(null)} onAdd={addLine} />}
       {discountModalOpen && (
         <DiscountModal
-          settings={settings}
+          cashierCapPercent={Number(settings.cashierDiscountCapPercent)}
           discount={discount}
           onClose={() => setDiscountModalOpen(false)}
           onApply={(d) => {
@@ -545,78 +544,6 @@ function ItemPicker({
           >
             Add · {inr(unitPrice)}
           </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function DiscountModal({
-  settings,
-  discount,
-  onClose,
-  onApply,
-}: {
-  settings: SerializedSettings;
-  discount: Discount | null;
-  onClose: () => void;
-  onApply: (discount: Discount | null) => void;
-}) {
-  const [type, setType] = useState<"PERCENTAGE" | "FIXED">(discount?.type ?? "PERCENTAGE");
-  const [value, setValue] = useState(discount?.value ?? 10);
-  const [reason, setReason] = useState(discount?.reason ?? "");
-  const cap = Number(settings.cashierDiscountCapPercent);
-  const overCap = type === "PERCENTAGE" && value > cap;
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Apply discount</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            Percentage discounts above {cap}% require a reason and are audit-logged.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label>Type</Label>
-              <Select value={type} onValueChange={(v) => v && setType(v as "PERCENTAGE" | "FIXED")}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="PERCENTAGE">Percentage</SelectItem>
-                  <SelectItem value="FIXED">Fixed ₹</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="discount-value">Value</Label>
-              <Input
-                id="discount-value"
-                type="number"
-                value={value}
-                onChange={(e) => setValue(Number(e.target.value))}
-              />
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="discount-reason">Reason{overCap ? " (required)" : ""}</Label>
-            <Input id="discount-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onApply(null)}>
-              Remove
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={value <= 0 || (overCap && reason.trim().length < 3)}
-              onClick={() => onApply({ type, value, reason: reason.trim() || undefined })}
-            >
-              Apply
-            </Button>
-          </div>
         </div>
       </DialogContent>
     </Dialog>

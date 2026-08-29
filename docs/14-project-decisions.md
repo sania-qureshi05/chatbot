@@ -5,6 +5,39 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 10 complete: Billing
+- **Fixed an over-restrictive discount gate from M7.** `applyDiscount` originally only allowed a
+  discount while an order was `NEW`/`CONFIRMED` (i.e. pre-kitchen) — reasonable for a POS cart,
+  but it directly blocked M10's own task ("edit discount before payment"): by the time a bill is
+  being reviewed, the order is `READY` or `SERVED`, not `CONFIRMED`. Replaced the status allowlist
+  with the same guard `rms-demo.jsx`'s `canPay` uses: blocked only once the order is
+  `CANCELLED`/`COMPLETED` or the bill's `paymentStatus` is `PAID`/`REFUNDED` — a discount is
+  editable at any point before money has actually changed hands, matching the demo's UX intent
+  more faithfully than M7's original narrower reading did.
+- **`DiscountModal` extracted into `components/orders/discount-modal.tsx`, shared by POS and the
+  new Bill screen** — both apply a discount to an order through the same endpoint with the same
+  cap/reason rule; keeping one copy means the two surfaces can't quietly drift.
+- **`BillTotals` extracted into `components/orders/bill-totals.tsx`, shared by Order Detail and
+  the Bill screen** — same reasoning: the subtotal/discount/tax/service-charge/round-off/total
+  breakdown is now written once instead of twice, and `computeDiscountAmount`'s plain-number
+  re-derivation (discountAmount isn't itself a stored column) lives in exactly one place.
+- **`/orders/:id/payment` is the Bill screen for M10, and will grow into the full Payment page in
+  M11** rather than M10 building a separate throwaway screen — `08-page-specifications.md` only
+  defines one route for both ("Bill summary, method selector, split/partial controls" as one
+  page), so the milestones build it up incrementally the same way M7→M8 incrementally built out
+  POS/Orders. M10's version: items, the shared totals breakdown, and discount editing. A
+  "Payment recording arrives in Milestone 11" note stands in for the method selector until then.
+- **"Request bill" added to Order Detail**, using `rms-demo.jsx`'s exact `canPay` condition
+  (in-house order, not already paid/refunded, not cancelled) to decide when it's shown — not
+  gated on order status, matching the demo faithfully rather than inventing an additional
+  READY/SERVED-only restriction the docs don't specify. For a dine-in order it first calls the
+  existing table-status endpoint to move the table to `BILLING` (already a valid `OCCUPIED →
+  BILLING` edge from M5, with its own existing "must have an active order" guard), then
+  navigates to the Bill screen — reusing infrastructure rather than adding new API surface, per
+  M10's own note that no new endpoints should be needed.
+
+---
+
 ### 2026-08-29 — Milestone 9 complete: Kitchen Display
 - **Item-level status is the only kitchen mechanism — no card-level "Accept whole order"
   bulk button.** `08-page-specifications.md`'s interaction notes describe "one-tap status

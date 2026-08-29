@@ -269,8 +269,11 @@ export async function applyDiscount(params: {
     where: { id: params.orderId, restaurantId: params.restaurantId },
   });
   if (!order) throw new ServiceError("NOT_FOUND", "Order not found.");
-  if (order.status !== "NEW" && order.status !== "CONFIRMED") {
-    throw new ServiceError("CONFLICT", "Discount can only be applied before the order is billed.");
+  if (order.status === "CANCELLED" || order.status === "COMPLETED") {
+    throw new ServiceError("CONFLICT", "Discount can only be applied before the order is completed.");
+  }
+  if (order.paymentStatus === "PAID" || order.paymentStatus === "REFUNDED") {
+    throw new ServiceError("CONFLICT", "Discount can only be applied before the bill is paid.");
   }
 
   const restaurant = await prisma.restaurant.findUniqueOrThrow({

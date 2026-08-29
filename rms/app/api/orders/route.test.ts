@@ -234,6 +234,61 @@ describe("orders API — POS flow", () => {
     expect(auditEntries).toHaveLength(1);
   });
 
+  it("allows editing the discount right up until the bill is paid (M10: bill review)", async () => {
+    const { cookie, item } = await ownerSetup();
+    const createRes = await createOrderRoute(
+      req("/api/orders", cookie, {
+        method: "POST",
+        body: { orderType: "TAKEAWAY", items: [{ menuItemId: item.id, modifierIds: [], quantity: 1 }] },
+      }),
+    );
+    const { data: order } = await createRes.json();
+    await testDb.order.update({ where: { id: order.id }, data: { status: "SERVED" } });
+
+    const res = await applyDiscountRoute(
+      req(`/api/orders/${order.id}/discount`, cookie, {
+        method: "POST",
+        body: { discountType: "FIXED", discountValue: 20 },
+      }),
+      ctxFor(order.id),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects a discount once the order is completed or the bill is paid", async () => {
+    const { cookie, item } = await ownerSetup();
+    const createRes = await createOrderRoute(
+      req("/api/orders", cookie, {
+        method: "POST",
+        body: { orderType: "TAKEAWAY", items: [{ menuItemId: item.id, modifierIds: [], quantity: 1 }] },
+      }),
+    );
+    const { data: order } = await createRes.json();
+
+    await testDb.order.update({ where: { id: order.id }, data: { status: "COMPLETED" } });
+    const completedRes = await applyDiscountRoute(
+      req(`/api/orders/${order.id}/discount`, cookie, {
+        method: "POST",
+        body: { discountType: "FIXED", discountValue: 10 },
+      }),
+      ctxFor(order.id),
+    );
+    expect(completedRes.status).toBe(409);
+
+    await testDb.order.update({
+      where: { id: order.id },
+      data: { status: "SERVED", paymentStatus: "PAID" },
+    });
+    const paidRes = await applyDiscountRoute(
+      req(`/api/orders/${order.id}/discount`, cookie, {
+        method: "POST",
+        body: { discountType: "FIXED", discountValue: 10 },
+      }),
+      ctxFor(order.id),
+    );
+    expect(paidRes.status).toBe(409);
+  });
+
   it("refuses to send an empty order to the kitchen and returns 409 for an unknown order", async () => {
     const { cookie } = await ownerSetup();
     const res = await sendToKitchenRoute(

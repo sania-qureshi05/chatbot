@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusPill } from "@/components/status-pill";
+import { BillTotals, inr } from "@/components/orders/bill-totals";
 
 export type SerializedOrderDetail = {
   id: string;
@@ -24,7 +25,7 @@ export type SerializedOrderDetail = {
   total: string;
   notes: string | null;
   createdAt: string;
-  table: { name: string } | null;
+  table: { id: string; name: string } | null;
   items: {
     id: string;
     quantity: number;
@@ -40,8 +41,14 @@ export type SerializedOrderDetail = {
 
 const CHANNEL_LABEL: Record<string, string> = { ZOMATO: "Zomato", SWIGGY: "Swiggy" };
 const CAN_CANCEL = new Set(["NEW", "CONFIRMED", "PREPARING", "SERVED", "HELD"]);
-const inr = (v: string | number) =>
-  `₹${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Matches rms-demo.jsx's `canPay` condition exactly: in-house orders, not already
+ * paid/refunded, not cancelled. Governs both "Request bill" here and the Bill
+ * screen's own guard against a stray direct visit. */
+const CAN_BILL = (order: Pick<SerializedOrderDetail, "source" | "paymentStatus" | "status">) =>
+  order.source === "POS" &&
+  order.paymentStatus !== "PAID" &&
+  order.paymentStatus !== "REFUNDED" &&
+  order.status !== "CANCELLED";
 
 export function OrderDetailView({ order: initialOrder }: { order: SerializedOrderDetail }) {
   const router = useRouter();
@@ -79,12 +86,24 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
     router.refresh();
   }
 
-  const discountAmount =
-    order.discountType === "PERCENTAGE"
-      ? Math.min((Number(order.subtotal) * Number(order.discountValue ?? 0)) / 100, Number(order.subtotal))
-      : order.discountType === "FIXED"
-        ? Math.min(Number(order.discountValue ?? 0), Number(order.subtotal))
-        : 0;
+  async function requestBill() {
+    setBusy(true);
+    setError(null);
+    if (order.table) {
+      const tableRes = await fetch(`/api/tables/${order.table.id}/status`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: "BILLING" }),
+      });
+      if (!tableRes.ok) {
+        setBusy(false);
+        setError((await tableRes.json())?.error?.message ?? "Could not move the table to Billing.");
+        return;
+      }
+    }
+    setBusy(false);
+    router.push(`/orders/${order.id}/payment`);
+  }
 
   return (
     <div>
@@ -136,16 +155,8 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
           ))}
           {order.notes && <div className="mt-2 text-xs text-muted-foreground">Note: {order.notes}</div>}
 
-          <div className="mt-3 space-y-1 text-sm">
-            <Row k="Subtotal" v={inr(order.subtotal)} />
-            {discountAmount > 0 && <Row k="Discount" v={`−${inr(discountAmount)}`} />}
-            <Row k="GST" v={inr(order.taxAmount)} />
-            {Number(order.serviceCharge) > 0 && <Row k="Service charge" v={inr(order.serviceCharge)} />}
-            <Row k="Round off" v={inr(order.roundOff)} />
-            <div className="flex justify-between border-t pt-1 font-semibold">
-              <span>Total</span>
-              <span>{inr(order.total)}</span>
-            </div>
+          <div className="mt-3">
+            <BillTotals order={order} />
           </div>
         </div>
 
@@ -171,6 +182,11 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
               {CAN_CANCEL.has(order.status) && (
                 <Button size="sm" variant="destructive" disabled={busy} onClick={() => setCancelOpen(true)}>
                   Cancel order
+                </Button>
+              )}
+              {CAN_BILL(order) && (
+                <Button size="sm" variant="outline" disabled={busy} onClick={requestBill}>
+                  Request bill
                 </Button>
               )}
             </div>
@@ -249,15 +265,6 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
           }}
         />
       )}
-    </div>
-  );
-}
-
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex justify-between text-muted-foreground">
-      <span>{k}</span>
-      <span>{v}</span>
     </div>
   );
 }
