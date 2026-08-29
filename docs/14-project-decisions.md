@@ -5,6 +5,46 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 11 complete: Payments
+- **Full payment auto-completes the order and frees the table**, per M11's Definition of
+  Done ("full payment closes order and frees the table") — a step further than
+  `rms-demo.jsx`, which requires a *separate* manual "Mark completed" click after
+  `recordPayment` even once `paymentStatus` reaches `PAID`. Docs win on this behavior: the
+  DoD reads as unconditional, so `recordPayment` now attempts the `→ COMPLETED` transition
+  itself, but only when it's actually valid per the M7 transition graph (`READY` or `SERVED`)
+  — a payment recorded earlier in the flow (say, pre-paid before the kitchen has finished)
+  still records correctly and reaches `PAID`, it just doesn't force-complete an order the
+  kitchen hasn't finished with. That gate reuses `isValidOrderTransition` rather than adding
+  a second, competing definition of which transitions are legal.
+- **Stock is deliberately NOT deducted on order completion yet**, even though
+  `rms-demo.jsx`'s own `transition()` ties `deductStock` to reaching `COMPLETED`. Real
+  `InventoryTransaction`/`Ingredient.currentStock` plumbing (recipe lookup, capping at
+  available stock, the "never write `currentStock` directly" rule) is Milestone 12's job, and
+  M11's roadmap entry doesn't depend on it. Wiring a live order's completion into inventory
+  before that service layer exists would mean improvising it twice — once here, rebuilt
+  properly in M12. Left a comment on `recordPayment` calling this out explicitly so M12 doesn't
+  miss the hookup.
+- **Refund's `Payment.method` is a required real `PaymentMethod` (CASH/CARD/UPI/OTHER)**, not
+  the demo's synthetic `"REFUND"` string — our `PaymentMethod` enum doesn't have a REFUND
+  value (nor should it; `Payment.status` already has `REFUNDED` for exactly this), so the
+  refund form asks which method the money actually goes back out via and stores a negative
+  `amount` with `status: REFUNDED`, keeping the schema's existing distinction between "how"
+  and "what happened" rather than overloading `method`.
+- **A refund always sets `paymentStatus` to `REFUNDED` regardless of whether the refund amount
+  is partial or full** — matches `rms-demo.jsx`'s `refund` function exactly (it doesn't
+  distinguish either), and neither the schema nor the docs define a finer-grained state for a
+  partially-refunded-but-still-partly-paid order. Kept the simpler rule rather than inventing
+  one; flagged here in case a future milestone's reporting needs the distinction.
+- **Added the Receipt page (`/orders/:id/receipt`)** — explicitly named in
+  `08-page-specifications.md`'s page count (29 total) with its own route, and cheap to add
+  once `getOrder` and `BillTotals` already existed: a printable, read-only summary with a
+  `window.print()` button, no new API surface.
+- **`BillView` (the Bill/Payment page from M10) grew in place rather than a new component** —
+  per M10's decision log, `/orders/:id/payment` was always meant to become the full Payment
+  page across M10→M11, and the page spec only ever defined one route for it.
+
+---
+
 ### 2026-08-29 — Milestone 10 complete: Billing
 - **Fixed an over-restrictive discount gate from M7.** `applyDiscount` originally only allowed a
   discount while an order was `NEW`/`CONFIRMED` (i.e. pre-kitchen) — reasonable for a POS cart,

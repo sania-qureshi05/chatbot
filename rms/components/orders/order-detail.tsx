@@ -196,7 +196,7 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
             <div className="mb-2 text-xs font-medium text-muted-foreground">Payments</div>
             {order.payments.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No payments recorded yet — payment recording arrives in Milestone 11.
+                No payments recorded yet — use Request bill to record one.
               </p>
             ) : (
               order.payments.map((p) => (
