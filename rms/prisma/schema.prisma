@@ -1,0 +1,535 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleName {
+  OWNER
+  MANAGER
+  CASHIER
+  WAITER
+  KITCHEN
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  BILLING
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  PREPARING
+  READY
+  SERVED
+  COMPLETED
+  CANCELLED
+  HELD
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  UPI
+  OTHER
+}
+
+enum InventoryTxnType {
+  PURCHASE_IN
+  SALE_DEDUCTION
+  MANUAL_ADJUSTMENT
+  WASTAGE
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum ReservationStatus {
+  CONFIRMED
+  SEATED
+  CANCELLED
+  NO_SHOW
+}
+
+enum OrderSource {
+  POS // dine-in/takeaway entered directly by staff
+  ZOMATO
+  SWIGGY
+}
+
+model Restaurant {
+  id                         String   @id @default(cuid())
+  name                       String
+  address                    String?
+  gstin                      String?
+  taxRate                    Decimal  @db.Decimal(5, 2)
+  taxInclusive               Boolean  @default(false)
+  serviceChargeRate          Decimal? @db.Decimal(5, 2)
+  // Not in 06-database-schema.md — added in Milestone 3 because 03-user-roles.md and
+  // 09-user-flows.md both reference these as Settings-configured values with no other
+  // documented home. See 14-project-decisions.md.
+  cashierDiscountCapPercent  Decimal  @default(10) @db.Decimal(5, 2)
+  autoAcceptAggregatorOrders Boolean  @default(true)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  users               User[]
+  tableSections       TableSection[]
+  tables              RestaurantTable[]
+  categories          MenuCategory[]
+  ingredients         Ingredient[]
+  suppliers           Supplier[]
+  purchases           Purchase[]
+  expenses            Expense[]
+  customers           Customer[]
+  orders              Order[]
+  inventoryTxns       InventoryTransaction[]
+  channelMenuMappings ChannelMenuMapping[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  restaurantId String
+  name         String
+  email        String?   @unique
+  phone        String?
+  passwordHash String
+  role         RoleName
+  isActive     Boolean   @default(true)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  restaurant            Restaurant             @relation(fields: [restaurantId], references: [id])
+  resetTokens           PasswordResetToken[]
+  ordersCreated         Order[]                @relation("OrderCreatedBy")
+  auditLogs             AuditLog[]
+  inventoryTransactions InventoryTransaction[]
+  purchases             Purchase[]
+  expenses              Expense[]
+
+  @@index([restaurantId, role])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------- Tables
+
+model TableSection {
+  id           String @id @default(cuid())
+  restaurantId String
+  name         String // "Main Hall", "Patio"
+
+  restaurant Restaurant        @relation(fields: [restaurantId], references: [id])
+  tables     RestaurantTable[]
+
+  @@unique([restaurantId, name])
+}
+
+model RestaurantTable {
+  id           String      @id @default(cuid())
+  restaurantId String
+  sectionId    String
+  name         String // "T1", "T12"
+  capacity     Int
+  status       TableStatus @default(AVAILABLE)
+  deletedAt    DateTime?
+
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
+  section      TableSection  @relation(fields: [sectionId], references: [id])
+  orders       Order[]
+  reservations Reservation[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId, status])
+}
+
+// ----------------------------------------------------------------- Menu
+
+model MenuCategory {
+  id           String    @id @default(cuid())
+  restaurantId String
+  name         String
+  sortOrder    Int       @default(0)
+  deletedAt    DateTime?
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  items      MenuItem[]
+
+  @@unique([restaurantId, name])
+}
+
+model MenuItem {
+  id           String    @id @default(cuid())
+  restaurantId String
+  categoryId   String
+  name         String
+  description  String?
+  basePrice    Decimal   @db.Decimal(10, 2)
+  imageUrl     String?
+  isAvailable  Boolean   @default(true)
+  deletedAt    DateTime?
+
+  category            MenuCategory         @relation(fields: [categoryId], references: [id])
+  variants            MenuVariant[]
+  modifierGroups      ModifierGroup[]
+  recipes             Recipe[]
+  orderItems          OrderItem[]
+  channelMenuMappings ChannelMenuMapping[]
+
+  @@index([restaurantId, categoryId])
+  @@index([restaurantId, isAvailable])
+}
+
+model MenuVariant {
+  id         String    @id @default(cuid())
+  menuItemId String
+  name       String // "Half", "Full"
+  priceDelta Decimal   @default(0) @db.Decimal(10, 2) // added to basePrice
+  deletedAt  DateTime?
+
+  menuItem   MenuItem    @relation(fields: [menuItemId], references: [id])
+  recipes    Recipe[]
+  orderItems OrderItem[]
+
+  @@unique([menuItemId, name])
+}
+
+model ModifierGroup {
+  id         String @id @default(cuid())
+  menuItemId String
+  name       String // "Toppings", "Spice Level"
+  minSelect  Int    @default(0)
+  maxSelect  Int    @default(1)
+
+  menuItem  MenuItem   @relation(fields: [menuItemId], references: [id])
+  modifiers Modifier[]
+}
+
+model Modifier {
+  id              String  @id @default(cuid())
+  modifierGroupId String
+  name            String // "Extra Cheese"
+  priceDelta      Decimal @default(0) @db.Decimal(10, 2)
+
+  group              ModifierGroup       @relation(fields: [modifierGroupId], references: [id])
+  orderItemModifiers OrderItemModifier[]
+
+  @@index([modifierGroupId])
+}
+
+// ------------------------------------------------ Aggregator Channel Mapping
+
+model ChannelMenuMapping {
+  id             String      @id @default(cuid())
+  restaurantId   String
+  menuItemId     String
+  channel        OrderSource // ZOMATO or SWIGGY
+  externalItemId String // the platform's item/catalog ID
+  channelPrice   Decimal?    @db.Decimal(10, 2) // optional per-channel price (commission-adjusted)
+  isActive       Boolean     @default(true)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  menuItem   MenuItem   @relation(fields: [menuItemId], references: [id])
+
+  @@unique([channel, externalItemId])
+  @@index([restaurantId, menuItemId])
+}
+
+// ------------------------------------------------------------ Orders & Billing
+
+model Order {
+  id              String        @id @default(cuid())
+  restaurantId    String
+  tableId         String? // null for takeaway
+  customerId      String?
+  createdById     String // User who created the order
+  orderType       OrderType
+  source          OrderSource   @default(POS)
+  externalOrderId String? // platform's order ID, when source != POS
+  externalRaw     Json? // raw webhook/API payload, kept for reconciliation/debugging
+  status          OrderStatus   @default(NEW)
+  subtotal        Decimal       @default(0) @db.Decimal(10, 2)
+  discountType    DiscountType?
+  discountValue   Decimal?      @db.Decimal(10, 2)
+  taxAmount       Decimal       @default(0) @db.Decimal(10, 2)
+  serviceCharge   Decimal       @default(0) @db.Decimal(10, 2)
+  roundOff        Decimal       @default(0) @db.Decimal(6, 2)
+  total           Decimal       @default(0) @db.Decimal(10, 2)
+  paymentStatus   PaymentStatus @default(PENDING)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  restaurant            Restaurant             @relation(fields: [restaurantId], references: [id])
+  table                 RestaurantTable?       @relation(fields: [tableId], references: [id])
+  customer              Customer?              @relation(fields: [customerId], references: [id])
+  createdBy             User                   @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  items                 OrderItem[]
+  payments              Payment[]
+  inventoryTransactions InventoryTransaction[]
+
+  @@unique([source, externalOrderId])
+  @@index([restaurantId, status])
+  @@index([restaurantId, createdAt])
+  @@index([tableId, status])
+}
+
+model OrderItem {
+  id         String      @id @default(cuid())
+  orderId    String
+  menuItemId String
+  variantId  String?
+  quantity   Int
+  unitPrice  Decimal     @db.Decimal(10, 2) // price snapshot at order time
+  notes      String?
+  status     OrderStatus @default(NEW) // per-item kitchen status subset (NEW/PREPARING/READY/SERVED)
+
+  order     Order               @relation(fields: [orderId], references: [id])
+  menuItem  MenuItem            @relation(fields: [menuItemId], references: [id])
+  variant   MenuVariant?        @relation(fields: [variantId], references: [id])
+  modifiers OrderItemModifier[]
+
+  @@index([orderId])
+}
+
+model OrderItemModifier {
+  id          String  @id @default(cuid())
+  orderItemId String
+  modifierId  String
+  priceDelta  Decimal @db.Decimal(10, 2) // snapshot, in case modifier price changes later
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+  modifier  Modifier  @relation(fields: [modifierId], references: [id])
+
+  @@index([orderItemId])
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  orderId     String
+  method      PaymentMethod
+  amount      Decimal       @db.Decimal(10, 2)
+  status      PaymentStatus @default(PAID)
+  referenceNo String? // card/UPI transaction ref
+  createdAt   DateTime      @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+// --------------------------------------------------------- Customers & Reservations
+
+model Customer {
+  id           String    @id @default(cuid())
+  restaurantId String
+  name         String
+  phone        String?
+  notes        String?
+  deletedAt    DateTime?
+
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
+  orders       Order[]
+  reservations Reservation[]
+
+  @@unique([restaurantId, phone])
+}
+
+model Reservation {
+  id           String            @id @default(cuid())
+  restaurantId String
+  customerId   String
+  tableId      String?
+  partySize    Int
+  reservedFor  DateTime
+  status       ReservationStatus @default(CONFIRMED)
+  notes        String?
+
+  customer Customer         @relation(fields: [customerId], references: [id])
+  table    RestaurantTable? @relation(fields: [tableId], references: [id])
+
+  @@index([restaurantId, reservedFor])
+}
+
+// -------------------------------------------------------------------- Inventory
+
+model Ingredient {
+  id               String    @id @default(cuid())
+  restaurantId     String
+  name             String
+  unit             String // "g", "ml", "pcs"
+  currentStock     Decimal   @default(0) @db.Decimal(12, 3)
+  reorderThreshold Decimal   @default(0) @db.Decimal(12, 3)
+  costPerUnit      Decimal   @default(0) @db.Decimal(10, 4)
+  deletedAt        DateTime?
+
+  restaurant    Restaurant             @relation(fields: [restaurantId], references: [id])
+  recipeLines   RecipeIngredient[]
+  purchaseItems PurchaseItem[]
+  transactions  InventoryTransaction[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId, currentStock])
+}
+
+model Recipe {
+  id         String  @id @default(cuid())
+  menuItemId String
+  variantId  String? // null = applies to base item
+
+  menuItem MenuItem           @relation(fields: [menuItemId], references: [id])
+  variant  MenuVariant?       @relation(fields: [variantId], references: [id])
+  lines    RecipeIngredient[]
+
+  @@unique([menuItemId, variantId])
+}
+
+model RecipeIngredient {
+  id           String  @id @default(cuid())
+  recipeId     String
+  ingredientId String
+  quantity     Decimal @db.Decimal(12, 3) // consumed per 1 unit sold
+
+  recipe     Recipe     @relation(fields: [recipeId], references: [id])
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@unique([recipeId, ingredientId])
+}
+
+model InventoryTransaction {
+  id             String           @id @default(cuid())
+  restaurantId   String
+  ingredientId   String
+  type           InventoryTxnType
+  quantity       Decimal          @db.Decimal(12, 3) // signed: + for in, - for out
+  orderId        String? // set when type = SALE_DEDUCTION
+  purchaseItemId String? // set when type = PURCHASE_IN
+  reason         String? // required for MANUAL_ADJUSTMENT / WASTAGE
+  createdById    String
+  createdAt      DateTime         @default(now())
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+  order      Order?     @relation(fields: [orderId], references: [id])
+  createdBy  User       @relation(fields: [createdById], references: [id])
+
+  @@index([restaurantId, ingredientId, createdAt])
+}
+
+// -------------------------------------------------------------- Suppliers & Purchases
+
+model Supplier {
+  id           String    @id @default(cuid())
+  restaurantId String
+  name         String
+  contactName  String?
+  phone        String?
+  deletedAt    DateTime?
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  purchases  Purchase[]
+
+  @@unique([restaurantId, name])
+}
+
+model Purchase {
+  id           String   @id @default(cuid())
+  restaurantId String
+  supplierId   String
+  purchaseDate DateTime @default(now())
+  totalAmount  Decimal  @default(0) @db.Decimal(10, 2)
+  createdById  String
+
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
+  supplier   Supplier       @relation(fields: [supplierId], references: [id])
+  createdBy  User           @relation(fields: [createdById], references: [id])
+  items      PurchaseItem[]
+
+  @@index([restaurantId, purchaseDate])
+}
+
+model PurchaseItem {
+  id           String  @id @default(cuid())
+  purchaseId   String
+  ingredientId String
+  quantity     Decimal @db.Decimal(12, 3)
+  unitCost     Decimal @db.Decimal(10, 4)
+
+  purchase   Purchase   @relation(fields: [purchaseId], references: [id])
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@index([purchaseId])
+}
+
+// ------------------------------------------------------------------- Expenses
+
+model Expense {
+  id           String   @id @default(cuid())
+  restaurantId String
+  category     String // "Rent", "Utilities", "Salaries", "Misc"
+  amount       Decimal  @db.Decimal(10, 2)
+  note         String?
+  expenseDate  DateTime @default(now())
+  createdById  String
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  createdBy  User       @relation(fields: [createdById], references: [id])
+
+  @@index([restaurantId, expenseDate])
+}
+
+// ------------------------------------------------------------------ Audit Log
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String // "PRICE_CHANGE", "ORDER_VOID", "STOCK_ADJUST", ...
+  entityType String // "MenuItem", "Order", "Ingredient", ...
+  entityId   String
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+}
