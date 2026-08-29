@@ -5,6 +5,42 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 9 complete: Kitchen Display
+- **Item-level status is the only kitchen mechanism — no card-level "Accept whole order"
+  bulk button.** `08-page-specifications.md`'s interaction notes describe "one-tap status
+  advance per card," but the roadmap's own API list for M9 names a per-*item* endpoint
+  (`/api/kitchen/order-items/:id/status`) and its Testing line is specifically about item-level
+  aggregation ("all items READY flips order to READY"). `rms-demo.jsx` actually has both: a
+  per-line click (`advanceLine`) and a per-column bulk button (`transition(o.id, "PREPARING")`,
+  "All ready") that do overlapping things. Docs win on API surface, so this build implements only
+  the per-item mechanism (each item row is the one-tap target); the order's column placement is
+  entirely derived from its items, never set directly by a kitchen action.
+- **Order-ready aggregation rule**: an order still `CONFIRMED` moves to `PREPARING` the moment
+  *any* item leaves `NEW`; it only reaches `READY` once *every* item is `READY` (or `SERVED`,
+  though that combination can't occur here). Computed inside the same transaction as the item
+  write (`advanceOrderItemStatus` in `lib/services/kitchen.ts`), so the two can never
+  observably disagree — same pattern M7/M8 used for order totals and table-status side effects.
+- **`SERVED` is a front-of-house action, not a Kitchen Display column.** The page spec's Kitchen
+  Display layout is explicitly three columns (New/Preparing/Ready) with no Served column, and
+  `OrderItem.status`'s schema comment lists `SERVED` as part of the item-status subset without
+  it being kitchen-driven. Added `POST /api/orders/:id/serve` (READY → SERVED, bulk-transitions
+  every item to SERVED too, mirroring `rms-demo.jsx`'s `transition` function) as a small addition
+  beyond M9's literal API list, wired into Order Detail's action row — otherwise READY orders
+  would have no way forward until M10/M11 built their own trigger for it, leaving a dead end this
+  milestone would otherwise introduce and not close.
+- **Kitchen Display is genuinely dark regardless of the viewer's OS/light-dark preference** —
+  hardcoded hex colors (`#0F1115` background, `#1B1F27` cards, etc.), ported verbatim from
+  `rms-demo.jsx`, with a `-m-6` trick to cancel the shared app layout's padding and fill the
+  frame, exactly like the demo. This is the one page in the build that doesn't use the
+  Tailwind CSS-variable theme tokens every other page uses — an intentional, permanent design
+  choice per the kickoff ("Kitchen Display is the only dark-themed page"), not a `dark:` variant.
+- **Polling at 4s** (kickoff's 3–5s range), via a client-side `setInterval` re-fetching
+  `GET /api/kitchen/queue` — no WebSockets/SSE per the stack's "no queues/WebSockets" constraint.
+  Newly-arrived order IDs get a brief highlight ring for ~4s, matching the page spec's "a new
+  order arriving should be visually distinct for a few seconds" note.
+
+---
+
 ### 2026-08-29 — Milestone 8 complete: Orders (list/detail, cancel/hold/resume)
 - **`GET /api/orders` also returns `paymentModeTotals`**, per the kickoff's explicit extra
   requirement ("Orders list shows payment mode(s) per order with filter and per-mode totals") —

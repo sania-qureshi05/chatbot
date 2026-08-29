@@ -338,6 +338,25 @@ export async function sendToKitchen(restaurantId: string, orderId: string) {
   });
 }
 
+/** READY -> SERVED, the one order-level transition Kitchen Display doesn't drive
+ * (it's a front-of-house action once food leaves the pass, per Order Detail's "Mark
+ * served" button) — bulk-transitions every OrderItem to SERVED too, matching
+ * rms-demo.jsx's `transition` function which sets every line's status alongside the
+ * order's when the target is SERVED. Not a sensitive write per the kickoff's list, so
+ * no reason/audit log, same as resumeOrder. */
+export async function serveOrder(restaurantId: string, orderId: string) {
+  const order = await prisma.order.findFirst({ where: { id: orderId, restaurantId } });
+  if (!order) throw new ServiceError("NOT_FOUND", "Order not found.");
+  if (order.status !== "READY") {
+    throw new ServiceError("CONFLICT", `Invalid transition ${order.status} → SERVED.`);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    await tx.orderItem.updateMany({ where: { orderId }, data: { status: "SERVED" } });
+    return tx.order.update({ where: { id: orderId }, data: { status: "SERVED" }, include: ORDER_INCLUDE });
+  });
+}
+
 export type OrderListFilters = {
   status?: OrderStatus | "ACTIVE";
   orderType?: OrderType;

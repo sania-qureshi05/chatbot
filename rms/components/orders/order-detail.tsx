@@ -65,6 +65,20 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
     router.refresh();
   }
 
+  async function markServed() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/orders/${order.id}/serve`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) {
+      setError((await res.json())?.error?.message ?? "Could not mark the order served.");
+      return;
+    }
+    const { data } = await res.json();
+    setOrder(data);
+    router.refresh();
+  }
+
   const discountAmount =
     order.discountType === "PERCENTAGE"
       ? Math.min((Number(order.subtotal) * Number(order.discountValue ?? 0)) / 100, Number(order.subtotal))
@@ -142,6 +156,11 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
               {order.status === "HELD" && (
                 <Button size="sm" variant="outline" disabled={busy} onClick={resume}>
                   Resume order
+                </Button>
+              )}
+              {order.status === "READY" && (
+                <Button size="sm" disabled={busy} onClick={markServed}>
+                  Mark served
                 </Button>
               )}
               {order.status === "CONFIRMED" && (
