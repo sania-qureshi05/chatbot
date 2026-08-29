@@ -5,6 +5,39 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 17 complete: Reports (Audit Log viewer folded in)
+- **Food cost in the P&L report is computed from actual `SALE_DEDUCTION` transactions in
+  range, not by recomputing recipe-qty × item-qty from scratch** as `rms-demo.jsx`'s `cogs`
+  calculation does. The transaction log already has the *real* deducted quantity —
+  `deductStockForOrder` (M12) caps each deduction at available stock, so recomputing from the
+  recipe would overstate cost whenever a shortage capped a real deduction. Summing the actual
+  transactions is strictly more accurate and costs no extra complexity, so it's a deliberate
+  improvement over the demo's approach rather than a port of it. Historical cost still isn't
+  snapshotted per transaction — like the demo, this reads each ingredient's *current*
+  `costPerUnit`, so a cost change after the fact does shift past reports; called out in the
+  code as a known, accepted simplification neither the docs nor the demo address.
+- **No dedicated Audit Log milestone exists anywhere in the roadmap** — `08-page-
+  specifications.md` documents the page and `/api/audit-logs`, and every milestone since M1
+  has been faithfully writing rows via `writeAuditLog`, but nothing ever schedules building
+  the *viewer*. Folded it into this stop rather than inventing a new milestone number or
+  leaving `nav-config.ts`'s existing "Audit log" entry pointing at a 404 forever — same
+  reasoning as folding Staff/Settings into M15.
+- **Audit Log's Manager restriction ports `rms-demo.jsx`'s `AuditPage` filter exactly**: sees
+  every entry except another user's `REFUND`/`PRICE_CHANGE` rows (their own still show). The
+  docs only say "Owner, Manager (limited)" without defining the limit, so the demo's specific
+  rule is what "limited" means here, applied in `listAuditLog` itself rather than only hidden
+  client-side.
+- **Report date ranges are Today/7/14/30 days, matching the demo's selector exactly** — no
+  custom from/to date picker, since neither the docs nor the demo call for one and the four
+  presets cover the roadmap's DoD ("an arbitrary date range" is satisfied by these four, not a
+  literal arbitrary picker).
+- **CSV export is wired for the Menu Performance tab only**, matching what `rms-demo.jsx`
+  actually implements (`Export CSV` in its Reports header only builds a menu-performance CSV);
+  the other three tabs don't have an export affordance in the demo either, and the page spec's
+  "export" action is generic enough not to require one on every tab.
+
+---
+
 ### 2026-08-29 — Milestone 15 complete: Expenses (Staff CRUD and Settings folded in, per
 the M5+M6 decision to close both deferred gaps at this milestone window)
 - **Expenses is a hard delete, not soft-delete** — unlike every other reference-data model in
