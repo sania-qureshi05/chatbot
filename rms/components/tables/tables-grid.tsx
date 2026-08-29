@@ -100,7 +100,11 @@ export function TablesGrid({ initialSections }: { initialSections: Section[] }) 
             return (
               <button
                 key={table.id}
-                onClick={() => setSelectedTable(table)}
+                onClick={() =>
+                  table.status === "AVAILABLE"
+                    ? router.push(`/pos?tableId=${table.id}`)
+                    : setSelectedTable(table)
+                }
                 className="rounded-xl border-2 p-4 text-left transition-transform hover:-translate-y-0.5"
                 style={{ background: token.bg, borderColor: token.fg + "33" }}
               >

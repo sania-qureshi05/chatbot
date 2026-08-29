@@ -1,6 +1,6 @@
 import { testDb } from "@/tests/helpers/db";
 import { hashPassword } from "@/lib/auth/password";
-import type { RoleName } from "@/lib/generated/prisma/enums";
+import type { RoleName, TableStatus } from "@/lib/generated/prisma/enums";
 
 export async function createRestaurant(overrides: Partial<{ name: string }> = {}) {
   return testDb.restaurant.create({
@@ -28,6 +28,50 @@ export async function createUser(params: {
       passwordHash,
       role: params.role,
       isActive: params.isActive ?? true,
+    },
+  });
+}
+
+export async function createTableSection(restaurantId: string, name = "Main") {
+  return testDb.tableSection.create({ data: { restaurantId, name } });
+}
+
+export async function createTable(params: {
+  restaurantId: string;
+  sectionId: string;
+  name?: string;
+  capacity?: number;
+  status?: TableStatus;
+}) {
+  return testDb.restaurantTable.create({
+    data: {
+      restaurantId: params.restaurantId,
+      sectionId: params.sectionId,
+      name: params.name ?? "T1",
+      capacity: params.capacity ?? 4,
+      status: params.status ?? "AVAILABLE",
+    },
+  });
+}
+
+export async function createMenuCategory(restaurantId: string, name = "Mains") {
+  return testDb.menuCategory.create({ data: { restaurantId, name } });
+}
+
+export async function createMenuItem(params: {
+  restaurantId: string;
+  categoryId: string;
+  name?: string;
+  basePrice?: number;
+  isAvailable?: boolean;
+}) {
+  return testDb.menuItem.create({
+    data: {
+      restaurantId: params.restaurantId,
+      categoryId: params.categoryId,
+      name: params.name ?? "Test Item",
+      basePrice: params.basePrice ?? 100,
+      isAvailable: params.isAvailable ?? true,
     },
   });
 }

@@ -5,6 +5,67 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 7 complete: POS
+- **`POST /api/orders` creates the order in `NEW` status, not `CONFIRMED` directly.**
+  `rms-demo.jsx`'s `createOrder` jumps straight to `CONFIRMED` on creation (there is no separate
+  send step in the demo's UI), but `11-development-roadmap.md` explicitly lists a standalone
+  `POST /api/orders/:id/send-to-kitchen` endpoint as an M7 deliverable — that only makes sense if
+  creation leaves the order in a pre-kitchen state to transition *out of*. Docs win on schema/API,
+  so the order model gets a real `NEW` (draft/cart-saved) state distinct from `CONFIRMED`
+  (kitchen-visible), and the POS page chains create → (optional discount) → send-to-kitchen as
+  three sequential calls on "Send to Kitchen".
+- **Order state machine added now** (`lib/services/orders.ts`'s `isValidOrderTransition`), covering
+  the full graph `rms-demo.jsx`'s `transition` map defines (`CONFIRMED → PREPARING/CANCELLED/HELD`,
+  `PREPARING → READY/CANCELLED`, `READY → SERVED/COMPLETED`, `SERVED → COMPLETED/CANCELLED`,
+  `HELD → CONFIRMED/CANCELLED`), extended with `NEW → CONFIRMED/CANCELLED` for the reason above.
+  Pure and exhaustively unit-tested, same pattern as `isValidTableTransition` from M5. Only
+  `sendToKitchen` (NEW→CONFIRMED) is wired to a route in M7; the rest of the graph (cancel/hold)
+  is validated and ready for M8's status-transition endpoints to reuse rather than re-derive.
+  Business rules layered on top of the graph (e.g. "COMPLETED requires a fully paid bill", per the
+  demo's `transition` function) are deferred to M10/M11 where payment status actually exists to check.
+- **A dine-in order requires the table to be `AVAILABLE` or `RESERVED` at creation time**, mirroring
+  the demo's check in `createOrder`, and flips the table to `OCCUPIED` inside the same transaction —
+  matching M7's Definition of Done verbatim ("table status flips to OCCUPIED"). This is a
+  data-integrity rule enforced in the service, not the table state machine's `AVAILABLE → OCCUPIED`
+  edge itself (that edge already existed from M5).
+- **`OrderItem.unitPrice` and `OrderItemModifier.priceDelta` are snapshots resolved against the live
+  menu at order-creation/edit time**, never re-read at billing time — `resolveOrderLines` re-validates
+  every line (item exists, is available, variant/modifiers actually belong to it) and prices it once,
+  so a later menu price change never reprices an order already in flight, per the schema comments on
+  both fields.
+- **Discount cap enforcement implemented even though only Owner/Manager can sign in.**
+  `03-user-roles.md`'s permission matrix caps Cashier discounts at a configurable percentage
+  (`Restaurant.cashierDiscountCapPercent`, added in M3) but leaves Owner/Manager uncapped;
+  `rms-demo.jsx`'s `DiscountModal`, however, requires a reason for *any* percentage discount above
+  the cap regardless of role. Implemented the demo's stricter behavior (reason required + a
+  `DISCOUNT_OVERRIDE` audit entry above the cap, for every role) since it's a real "sensitive write"
+  per the kickoff's list and costs nothing extra to enforce uniformly — it'll matter again once
+  Cashier logins are enabled.
+- **`PATCH /api/orders/:id/items` only accepts a full replacement item list**, not incremental
+  add/remove operations — simpler semantics for a route that's only reachable pre-kitchen (`NEW`
+  status; a `CONFLICT` otherwise) and matches how the POS cart itself works (fully client-local
+  until submit, per `08-page-specifications.md`'s POS interaction notes). Not wired into the M7 POS
+  UI directly (the cart never persists incrementally before Send to Kitchen) — it exists for M8's
+  Order Detail page to reuse for pre-kitchen edits.
+- **Tapping an Available table now routes straight into POS** (`/pos?tableId=...`), per
+  `08-page-specifications.md`'s Tables interaction spec. Occupied/Billing/Reserved taps still open
+  the M5 status-override dialog, since Order Detail (where an Occupied tap should really land) isn't
+  built until M8. One regression accepted here: the override dialog was previously reachable from an
+  Available table too (e.g. to manually set it Reserved); that path is gone until an overflow-menu
+  affordance is added, since the page spec calls for tap-to-launch and override to be two separate
+  controls, not one dialog serving both. Low-risk — Reserved is still reachable via the Reserved↔
+  Available edge from the other direction, and this only affects the one Available→Reserved manual
+  path.
+- **POS cart totals are previewed client-side with plain JS numbers** (`previewTotals` in
+  `pos-client.tsx`), not `Prisma.Decimal` — deliberately *not* reusing `lib/services/billing.ts`'s
+  `calcTotals` on the client, since that file imports `Prisma` from the generated Prisma client
+  package, which is a server-only runtime (driver adapter, `pg`) with no business being in a browser
+  bundle. The preview is cosmetic only; every create/discount/items call recomputes the authoritative
+  total server-side in `Prisma.Decimal` before it's ever persisted, so "money is Decimal in the DB
+  layer" still holds — the client never writes a total, it only ever previews one.
+
+---
+
 ### 2026-08-29 — Milestones 5 + 6 complete: Tables and Menu (parallel, per roadmap)
 - **`lib/status.ts` (the single status-color mapping) built now**, ahead of Kitchen (M9) — Tables is
   the first feature that actually needs status pills. Colors ported verbatim from `rms-demo.jsx`'s
