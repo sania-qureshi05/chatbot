@@ -29,7 +29,7 @@ export default function LoginPage() {
         setError(body?.error?.message ?? "Something went wrong. Please try again.");
         return;
       }
-      router.push("/");
+      router.push("/dashboard");
       router.refresh();
     } catch {
       setError("Could not reach the server. Please try again.");

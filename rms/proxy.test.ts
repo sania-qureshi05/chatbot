@@ -28,7 +28,7 @@ describe("proxy", () => {
     });
     const res = await proxy(req);
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+    expect(res.headers.get("location")).toBe("http://localhost:3000/dashboard");
   });
 
   it("lets an authenticated request through to a protected page", async () => {

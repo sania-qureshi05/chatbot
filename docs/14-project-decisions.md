@@ -5,6 +5,49 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 4 complete: role-aware layout/navigation
+- **Nav reconciled against actual pages, not the literal `07-ui-ux-system.md` tree.** That doc's
+  "Analytics" group lists three items — Reports, Sales, Performance — but `08-page-specifications.md`
+  only documents one Reports page (with tabs for sales/menu-performance/inventory/expenses). Built one
+  "Reports" nav entry, not three dead links. Similarly: Suppliers+Purchases are one combined nav entry
+  (`/purchases`), matching this build's own milestone sequence ("M14 (Suppliers folded in)"), and there
+  is no Customers/Reservations nav entry at all, since Milestone 16 (which covers both) is explicitly
+  skipped for this build.
+- **Two-tier auth-helper split, by consumer.** Route Handlers keep using the `NextRequest`-based
+  `requireSession`/`requireRole` from Milestone 2 (so they stay unit-testable by direct invocation).
+  Server Components (the new `app/(app)/layout.tsx` and any future page) get a separate
+  `lib/auth/currentUser.ts` built on `next/headers`' `cookies()`, which only works inside real request
+  scope — fine for Server Components (which always render inside one) but not something a hand-built
+  `NextRequest` can substitute for in a Vitest test. That path's real coverage is Playwright
+  (Milestone 19), not unit tests.
+- **No persistent top navbar — per-page headers instead**, matching `rms-demo.jsx`'s actual UX (a
+  `PageHead` component used inside each page's own content) rather than `07`'s abstract "Navbar/Header"
+  description. The sidebar already carries restaurant name + current user identity, so a second fixed
+  bar repeating that would be redundant. Global search and the notifications bell from `07`'s Navbar
+  spec are deferred — neither has a real data source yet (search needs an indexed catalog; the bell
+  needs the alerts feed Milestone 18 builds), and a non-functional stub of either would be worse than
+  waiting until there's real data to back it.
+- **`--primary` (and `--sidebar-primary`) repointed to the documented brand orange** (`#F5730C`, per
+  `07-ui-ux-system.md`'s Colors table) instead of shadcn's default black/white. Scoped to just this one
+  token pair for now — the full status-color mapping (`lib/status.ts`, success/warning/danger/info)
+  is deferred to whichever milestone first needs status pills (Tables in M5, or Kitchen in M9),
+  rather than speculatively building the whole design-system token set before anything consumes it.
+- **`PermissionDenied` component built but not yet wired to a real page.** `07`'s Universal Page States
+  calls for an in-page "you don't have access" state (never a raw 403 or a bounce with no explanation)
+  for a role that can reach a URL it can't act on. Built the shared component now since the guard
+  pattern (`requireCurrentUser()` + a role check + rendering `<PermissionDenied />` instead of
+  redirecting) is part of this milestone's shell work, but there's no real Owner-only *page* yet to
+  attach it to — `/settings` doesn't exist until the Settings-building milestone (see the M3 entry
+  below on the Staff/Settings roadmap gap). It'll be used as soon as that page exists.
+- **`/` now redirects to `/dashboard`**, and the Milestone 2 note about `proxy.ts`'s post-login
+  redirect target being a placeholder ("`/` for now... M4 will introduce the real dashboard redirect
+  target") is resolved: it now redirects straight to `/dashboard` instead of bouncing through `/`.
+- **`/api/dashboard/summary`'s stub logic lives in `lib/services/dashboard.ts`**, called directly by
+  the Server Component dashboard page (the idiomatic Next.js pattern — a Server Component should call
+  its data/service layer directly, not fetch its own API route over the network) and by the API route
+  itself (kept for future client-side polling/refresh). Milestone 18 replaces the stub body with real
+  aggregate queries; neither call site needs to change.
+
 ### 2026-08-29 — Milestone 3 complete: full schema + seed script
 - **Two Restaurant fields added beyond `06-database-schema.md`**: `cashierDiscountCapPercent`
   (Decimal(5,2), default 10) and `autoAcceptAggregatorOrders` (Boolean, default true). Neither is in
