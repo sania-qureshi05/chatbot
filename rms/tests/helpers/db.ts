@@ -1,5 +1,6 @@
 import { PrismaClient } from "@/lib/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { resetAllTables } from "@/lib/db/resetAllTables";
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 
@@ -8,11 +9,6 @@ const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
  * DATABASE_URL when tests run, since Prisma reads process.env directly. */
 export const testDb = new PrismaClient({ adapter });
 
-export async function resetDb(): Promise<void> {
-  const tables = await testDb.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '\_prisma%'
-  `;
-  if (tables.length === 0) return;
-  const names = tables.map((t) => `"${t.tablename}"`).join(", ");
-  await testDb.$executeRawUnsafe(`TRUNCATE TABLE ${names} RESTART IDENTITY CASCADE`);
+export function resetDb(): Promise<void> {
+  return resetAllTables(testDb);
 }

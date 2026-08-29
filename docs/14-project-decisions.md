@@ -5,6 +5,64 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 3 complete: full schema + seed script
+- **Two Restaurant fields added beyond `06-database-schema.md`**: `cashierDiscountCapPercent`
+  (Decimal(5,2), default 10) and `autoAcceptAggregatorOrders` (Boolean, default true). Neither is in
+  the documented schema, but both are referenced as Settings-configured values with no other home —
+  `03-user-roles.md`'s cashier discount-cap note ("a configurable cap... set in Settings by the
+  Owner") and `09-user-flows.md`'s aggregator flow ("(Optional, per restaurant setting) Cashier/
+  Manager reviews and accepts, or it auto-accepts"). Adding schema fields later is a real migration;
+  adding them now while the schema is still young is cheap. Flagging here since "docs win on schema"
+  is the default rule and this is a deliberate, logged exception to it.
+- **`createdById` relations completed to `User` on `Purchase`, `InventoryTransaction`, and `Expense`**,
+  even though `06-database-schema.md`'s Prisma listing leaves those as bare `String` columns with no
+  `@relation`. `AuditLog.user` already establishes the "who did this" FK pattern in the same doc;
+  extending it to the other three `createdById` columns is completing an already-established
+  convention, not contradicting the doc, and every alternative (no relation, or relating only some of
+  them) was strictly less consistent.
+- **`lib/services/billing.ts` (`calcTotals`) built now, pulled forward from Milestone 7.** M7's own
+  roadmap line is "tax/service-charge calculation service" with real unit tests, but M3's seed script
+  needs correct, real billing math to produce a meaningful ~13 days of historical orders for
+  Dashboard/Reports — faking totals in seed data would just mean redoing this work in M7 anyway. Fully
+  ported from `rms-demo.jsx`'s `calcTotals`, using `Prisma.Decimal` throughout (never plain `number`
+  for money), with the exact edge cases `12-testing-strategy.md` calls out (0 discount, 100% discount,
+  discount exceeding subtotal clamped to the subtotal, tax-inclusive vs. exclusive math) unit-tested.
+  M7 should consume this as-is for the POS cart rather than rebuilding it.
+- **Seed script wipes and re-seeds rather than upserting.** `prisma/seed.ts` truncates every table
+  (via a new shared `lib/db/resetAllTables`, factored out of `tests/helpers/db.ts`'s `resetDb`) before
+  writing fresh data, rather than the more typical `upsert`-based idempotent-seed pattern. The
+  historical-order generation is randomized (order count, items, timing) specifically so Reports have
+  something non-trivial to show — upserting doesn't make sense for data that's supposed to look
+  different-but-plausible on each regeneration. Refuses to run when `NODE_ENV === "production"` as a
+  guardrail against wiping real data. Verified idempotent-by-wipe (ran twice against dev, and once
+  against a freshly-migrated, never-seeded `rms_test`) and gives every ingredient a real
+  `InventoryTransaction` opening-balance row rather than writing `Ingredient.currentStock` directly at
+  creation time, keeping the "stock is always transaction-derived" invariant honest even in seed data.
+- **Butter is deliberately seeded already below its reorder threshold** (opening balance set to
+  exactly the demo's 900, with no buffer, against a 1000 threshold — every other ingredient gets a
+  3× buffer before 13 days of simulated consumption), so the low-stock alert has a guaranteed,
+  deterministic demo case regardless of what the random order generator happens to produce.
+- **All 5 staff roles are seeded** (Owner, Manager, Cashier, Waiter, Kitchen, plus a second, inactive
+  Waiter matching the demo's Deepa M.), even though only Owner/Manager can log in in this build — the
+  RoleName enum and RBAC guard are meant to support the other three roles being enabled later, and
+  they need real rows to do that against. All seeded accounts share the password `demo1234` (matching
+  the demo prototype's own placeholder password field) — fine for local dev/demo data, never to be
+  used as a real credential.
+- **Aggregator (Zomato/Swiggy) historical orders are attributed to the Manager account for
+  `createdById`.** The demo's own historical-order generator sets `createdBy` to a display string
+  ("ZOMATO"/"SWIGGY") for aggregator orders, which doesn't fit our schema's requirement that
+  `Order.createdById` be a real `User` FK — there's no natural staff "creator" for a webhook-originated
+  order. Picked the Manager as the operationally-responsible account for now. Revisit at Milestone 9.5
+  when the real webhook ingestion pipeline is built — the honest answer may be a dedicated system
+  user, or reconsidering whether `createdById` should be nullable for `source != POS`.
+- **Seed data is non-deterministic** (plain `Math.random()`, matching the demo, not a seeded RNG), so
+  re-running `pnpm db:seed` produces a different order count/mix each time. Fine for "populates a
+  realistic demo restaurant end-to-end" (this milestone's Definition of Done); flagging that Milestone
+  17's "report totals reconciled against known seeded test data" may need its own deterministic
+  fixtures rather than relying on this seed's randomized historical orders — cross that bridge then,
+  most likely with dedicated test fixtures the way the auth tests already build their own rather than
+  depend on `prisma/seed.ts`.
+
 ### 2026-08-28 — Milestone 2 complete: Authentication (Owner/Manager only)
 - **Auth mechanism: custom JWT session, not Auth.js.** `04-system-architecture.md` offered either.
   Chose a small custom session (`jose`, HS256, HttpOnly/secure/sameSite=lax cookie, 24h expiry) over
