@@ -5,6 +5,60 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestones 5 + 6 complete: Tables and Menu (parallel, per roadmap)
+- **`lib/status.ts` (the single status-color mapping) built now**, ahead of Kitchen (M9) — Tables is
+  the first feature that actually needs status pills. Colors ported verbatim from `rms-demo.jsx`'s
+  `STATUS` object (a UX detail the demo wins on); Table/Order/Payment statuses share one map, keyed
+  by the raw enum string, since none of the three enums' values collide.
+- **A shared `ServiceError` class + `apiErrorFromUnknown` helper**, rather than each service
+  (auth's `AuthError`, now tables', now menu's) inventing its own bespoke error type. Route handlers
+  get one `try { ... } catch (err) { return apiErrorFromUnknown(err); }` pattern instead of
+  re-deriving status-code mapping per call site. `AuthError` predates this and wasn't retrofitted —
+  low-risk to leave as-is, not worth a churn-only refactor mid-build.
+- **Table state machine**: `AVAILABLE ⇄ OCCUPIED → BILLING → AVAILABLE`, plus `RESERVED` as a
+  pre-seating state (`AVAILABLE ⇄ RESERVED ⇄ OCCUPIED`). Anything outside that graph requires a
+  reason (≥3 characters) and is logged as a `TABLE_OVERRIDE` audit entry — matching the kickoff's
+  explicit list of sensitive writes ("table override") and `rms-demo.jsx`'s Tables page UX. Setting
+  a table to `BILLING` additionally requires a real active `Order` row on that table regardless of
+  whether it's a normal transition or an override — that's a data-integrity rule, not a state-machine
+  rule, so a reason can bypass the graph but never this check.
+- **"Start an order" / "open order detail" table-tap interactions are deferred to Milestone 7.**
+  `rms-demo.jsx`'s Tables page routes an Available-table tap into POS and an Occupied-table tap into
+  Order Detail, but neither page exists yet at this point in the build sequence (M5 runs before M7).
+  M5's Tables page is self-contained: grid, section tabs, add table/section, and the manual-override
+  control. M7 will add the POS-launch wiring once POS exists.
+- **Menu "image upload" implemented as a plain URL field**, not real file upload. No storage
+  provider is chosen anywhere in the docs (`13-deployment-plan.md` only says "the hosting provider's
+  blob storage, or a low-cost object store" — TBD), and the schema itself already models `imageUrl`
+  as `String?`, not a file reference. Real upload is a follow-up once a provider is picked.
+- **Availability toggle cascades to `ChannelMenuMapping.isActive`**, per
+  `04-system-architecture.md`'s aggregator menu-sync note (an item 86'd in-house must stop showing
+  as orderable on Zomato/Swiggy immediately) and `rms-demo.jsx`'s `toggleAvailability` action. Caught
+  and fixed a real ordering bug here during manual testing: the transaction's `menuItem.update(...,
+  { include: channelMenuMappings })` was returning the *pre-cascade* mapping state, because the
+  nested `include` executes as part of the update query, before the subsequent
+  `channelMenuMapping.updateMany(...)` in the same transaction. The DB ended up correct either way,
+  but the API response lied about it. Fixed by re-fetching with the include only after both writes
+  land; added a test asserting on the response body's nested field specifically (not just a
+  follow-up DB query), since that's what the original test suite failed to catch.
+- **No separate `/menu/categories` page.** `08-page-specifications.md` documents one, but
+  categories are simple enough (name only) that an inline "Add category" action on the Menu page
+  itself — the same treatment Tables gives sections — covers the CRUD need without a near-empty
+  extra page. Reconsider if category management grows real complexity (drag-reorder, bulk actions).
+- **Recipe editing is not part of the Menu item editor**, even though `rms-demo.jsx`'s `ItemEditor`
+  includes one. Recipes link `MenuItem`/`MenuVariant` to `Ingredient`, and `Ingredient` doesn't exist
+  as a manageable entity until Milestone 12 — building recipe UI now would mean a dropdown with
+  nothing to populate it. Deferred to M12, alongside the Ingredient CRUD it depends on.
+- **A `pg` "client already executing a query" deprecation warning appears during the test run**
+  (non-fatal; all 89 tests still pass). Not chased down this milestone — first appeared with Menu's
+  nested-include queries, but a root cause wasn't isolated in the time available. Flagging for
+  whoever next touches concurrent Prisma queries in a `$transaction` to investigate if it recurs or
+  ever surfaces as an actual failure.
+- **`next typegen` wired as a `pretypecheck` hook.** Dynamic API routes (`/api/tables/[id]`, etc.)
+  use Next 16's generated `RouteContext<'...'>` helper type, which only exists after `next dev`,
+  `next build`, or `next typegen` has run at least once. `pnpm typecheck` on a clean checkout was
+  failing without this — easy to hit in CI or a fresh clone, not just this session.
+
 ### 2026-08-29 — Milestone 4 complete: role-aware layout/navigation
 - **Nav reconciled against actual pages, not the literal `07-ui-ux-system.md` tree.** That doc's
   "Analytics" group lists three items — Reports, Sales, Performance — but `08-page-specifications.md`

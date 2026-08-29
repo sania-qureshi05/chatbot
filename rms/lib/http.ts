@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { ZodError } from "zod";
+import { ServiceError } from "@/lib/serviceError";
 
 export type ApiErrorCode =
   "VALIDATION_ERROR" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "SERVER_ERROR";
@@ -35,4 +36,15 @@ export function zodFieldErrors(error: ZodError): Record<string, string> {
     if (!fields[key]) fields[key] = issue.message;
   }
   return fields;
+}
+
+/** Route handlers wrap their service call in try/catch and call this once, rather
+ * than re-deriving status codes per error type at every call site. Rethrows anything
+ * that isn't a ServiceError (e.g. a genuine bug) so it surfaces as a 500, not a
+ * silently-swallowed 400. */
+export function apiErrorFromUnknown(err: unknown) {
+  if (err instanceof ServiceError) {
+    return apiError(err.code, err.message, err.fields);
+  }
+  throw err;
 }
