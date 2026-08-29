@@ -5,6 +5,42 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 15 complete: Expenses (Staff CRUD and Settings folded in, per
+the M5+M6 decision to close both deferred gaps at this milestone window)
+- **Expenses is a hard delete, not soft-delete** — unlike every other reference-data model in
+  this build (`MenuItem`, `Ingredient`, `Supplier`, `TableSection`...), `Expense` has no
+  downstream foreign-key dependents and isn't itself a financial-ledger record the way
+  `Payment`/`Order` are (kickoff's "hard financial/audit records never deleted" rule targets
+  those, not a standalone cost log). Matches `rms-demo.jsx`'s own array-filter delete.
+- **A newly created staff account's temporary password is returned directly in the API
+  response to the admin who created it** — a deliberate difference from M2's password-reset
+  tokens, which are never put in a response body. The two situations aren't the same: a reset
+  token traveling through the API could let anyone who intercepts it take over an *existing*
+  account, whereas here the caller is the Owner/Manager who just legitimately provisioned a
+  *new* one and needs some way to hand over its first password with no email provider
+  configured (same "no delivery provider yet" gap M2's decision log already flagged for
+  resets). `listStaff`/`createStaffAccount`/`setStaffActive` all use Prisma's `omit:
+  {passwordHash: true}` so the hash itself never reaches a response either way.
+- **Manager's staff permissions match `rms-demo.jsx`'s `canCreate`/`toggle` guards exactly**:
+  can create and (de)activate Cashier/Waiter/Kitchen accounts, but never Owner/Manager ones
+  (403), enforced in `lib/services/staff.ts` rather than only hidden in the UI — the same
+  "affordance and rule must agree" principle M8's Cancel-button fix established. `STAFF_CREATE`
+  /`STAFF_ACTIVATE`/`STAFF_DEACTIVATE` are all audit-logged ("staff change" is explicit in the
+  kickoff's sensitive-write list).
+- **Settings has no table/section setup card**, even though `08-page-specifications.md` lists
+  "table/section setup forms" among the page's components. `TableSection`/`RestaurantTable`
+  already have full CRUD on the Tables page (M5) — duplicating that form here would just be a
+  second, easier-to-drift copy of the same create-a-section flow for no benefit. Settings keeps
+  the profile and billing cards (name/address/GSTIN, GST rate, tax-inclusive toggle, service
+  charge, cashier discount cap, auto-accept aggregator orders), all of which have no other home.
+- **`SETTINGS_CHANGE` is audit-logged on every save**, even a no-op one, rather than only when
+  a value actually changed (contrast with M7's `DISCOUNT_OVERRIDE`, which only logs when the
+  cap is actually exceeded) — Settings changes are rare, deliberate, Owner-only actions where
+  "when was this last touched and by whom" is itself useful signal, unlike a per-order discount
+  that's applied constantly during normal service.
+
+---
+
 ### 2026-08-29 — Milestone 14 complete: Purchases (M13 Suppliers folded in, per the M5+M6
 decision to combine them into one page/milestone stop)
 - **Purchase line items are matched to their `InventoryTransaction` via a DB re-query, not
