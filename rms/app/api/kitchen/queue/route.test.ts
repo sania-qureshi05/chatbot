@@ -177,9 +177,10 @@ describe("kitchen queue", () => {
     const queueBody = await queueRes.json();
     expect(queueBody.data.map((o: { id: string }) => o.id)).not.toContain(order.id);
 
-    // Table stays occupied — serving isn't billing/completion.
+    // Serving auto-triggers billing — the table moves straight to Billing so staff
+    // don't need a separate manual "Request bill" click for the normal flow.
     const updatedTable = await testDb.restaurantTable.findUniqueOrThrow({ where: { id: table.id } });
-    expect(updatedTable.status).toBe("OCCUPIED");
+    expect(updatedTable.status).toBe("BILLING");
   });
 
   it("requires authentication", async () => {

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/serviceError";
 import { writeAuditLog } from "@/lib/services/auditLog";
 import { calcTotals, linePrice, type BillLine } from "@/lib/services/billing";
+import { isValidTableTransition } from "@/lib/services/tables";
 import { Prisma } from "@/lib/generated/prisma/client";
 import type {
   DiscountType,
@@ -346,7 +347,16 @@ export async function sendToKitchen(restaurantId: string, orderId: string) {
  * served" button) — bulk-transitions every OrderItem to SERVED too, matching
  * rms-demo.jsx's `transition` function which sets every line's status alongside the
  * order's when the target is SERVED. Not a sensitive write per the kickoff's list, so
- * no reason/audit log, same as resumeOrder. */
+ * no reason/audit log, same as resumeOrder.
+ *
+ * Also auto-triggers billing: a served dine-in order's table moves straight to
+ * BILLING in the same transaction, so staff no longer need a separate manual
+ * "Request bill" click for the normal flow — Order Detail just navigates to the bill
+ * screen once this resolves. Only auto-transitions when OCCUPIED -> BILLING is
+ * already a valid move (isValidTableTransition, the same single source of truth
+ * changeTableStatus itself uses); if the table is somehow already elsewhere (e.g. an
+ * operator manually moved it), served silently skips the table change rather than
+ * erroring — serving the order should never fail because of table state. */
 export async function serveOrder(restaurantId: string, orderId: string) {
   const order = await prisma.order.findFirst({ where: { id: orderId, restaurantId } });
   if (!order) throw new ServiceError("NOT_FOUND", "Order not found.");
@@ -356,7 +366,18 @@ export async function serveOrder(restaurantId: string, orderId: string) {
 
   return prisma.$transaction(async (tx) => {
     await tx.orderItem.updateMany({ where: { orderId }, data: { status: "SERVED" } });
-    return tx.order.update({ where: { id: orderId }, data: { status: "SERVED" }, include: ORDER_INCLUDE });
+    const updated = await tx.order.update({ where: { id: orderId }, data: { status: "SERVED" } });
+
+    if (updated.orderType === "DINE_IN" && updated.tableId) {
+      const table = await tx.restaurantTable.findUnique({ where: { id: updated.tableId } });
+      if (table && isValidTableTransition(table.status, "BILLING")) {
+        await tx.restaurantTable.update({ where: { id: table.id }, data: { status: "BILLING" } });
+      }
+    }
+
+    // Re-fetched with the include so the returned `table` reflects the Billing move
+    // above, not the pre-transition snapshot.
+    return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
   });
 }
 

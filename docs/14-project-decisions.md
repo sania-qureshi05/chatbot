@@ -5,6 +5,42 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Serving a dine-in order now auto-triggers Billing
+Requested outside the milestone plan: "a system that is integrated with bills automatically."
+Clarified via options that the intent was auto-triggering billing on order completion — when a
+dine-in order is marked served, the table should move straight to Billing and the bill screen
+should open, without a separate manual "Request bill" click for the normal flow.
+
+- **`serveOrder` (`lib/services/orders.ts`) now moves the order's table `OCCUPIED → BILLING` in
+  the same transaction as the READY→SERVED order transition and the item-level bulk update**,
+  using `isValidTableTransition` — the same single source of truth `changeTableStatus` itself
+  checks — rather than duplicating transition logic. Guarded to only run for `DINE_IN` orders
+  with a table, and to silently no-op if the table isn't in a state `isValidTableTransition`
+  allows moving to Billing from (e.g. already elsewhere from a manual override): serving an
+  order should never fail because of unrelated table state.
+- **Order Detail's "Mark served" now redirects straight to the bill screen** for a dine-in order
+  once the server call returns, instead of just refreshing the page — the separate "Request
+  bill" click is no longer needed for the normal flow. The button itself was kept as a manual
+  fallback (its existing `CAN_BILL` guard and the `PATCH .../status {BILLING}` it issues are
+  unchanged and still work correctly — since the table is normally already `BILLING` by the time
+  it could be clicked, that PATCH is a same-status no-op per `changeTableStatus`'s existing
+  early-return).
+- **Takeaway orders are unaffected** — `serveOrder` only auto-transitions when `tableId` is set,
+  so a takeaway order marked served still relies on the existing manual "Request bill" path,
+  which is the correct behavior since there's no table to move.
+- **Caught during live smoke testing, not the automated suite**: the transaction originally
+  fetched the order (with its `table` include) *before* moving the table to Billing, so the
+  method's return value carried a stale `table.status` for one request/response cycle — harmless
+  to the UI today (Order Detail only reads `table.name`, not `table.status`) but a wrong API
+  response. Fixed by re-fetching the order with its include after the table update, inside the
+  same transaction.
+- Updated one existing test (`app/api/kitchen/queue/route.test.ts`) whose comment and assertion
+  ("Table stays occupied — serving isn't billing/completion") encoded the now-superseded old
+  behavior, and added a dedicated test in `app/api/orders/[id]/payments.test.ts` asserting the
+  table is already `BILLING` immediately after serve, before any payment is recorded.
+
+---
+
 ### 2026-08-29 — Milestone 9.5 complete: Aggregator Orders (Zomato/Swiggy, mock webhook)
 - **Per-restaurant webhook URL, `POST /api/webhooks/[channel]/[restaurantId]`**, since a real
   aggregator delivery carries no session cookie and needs some way to resolve which restaurant

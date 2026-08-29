@@ -91,6 +91,13 @@ export function OrderDetailView({ order: initialOrder }: { order: SerializedOrde
     }
     const { data } = await res.json();
     setOrder(data);
+    // serveOrder already moves a dine-in table straight to Billing server-side, so
+    // there's no separate "Request bill" click needed for the normal flow — go
+    // straight to the bill screen.
+    if (data.orderType === "DINE_IN" && data.table) {
+      router.push(`/orders/${data.id}/payment`);
+      return;
+    }
     router.refresh();
   }
 

@@ -94,6 +94,13 @@ async function setupServedDineInOrder() {
 }
 
 describe("payments", () => {
+  it("serving a dine-in order auto-moves its table straight to Billing, before any payment", async () => {
+    const { table } = await setupServedDineInOrder();
+
+    const updatedTable = await testDb.restaurantTable.findUniqueOrThrow({ where: { id: table.id } });
+    expect(updatedTable.status).toBe("BILLING");
+  });
+
   it("a partial payment leaves PARTIALLY_PAID and keeps the table occupied/billing", async () => {
     const { cookie, order, table } = await setupServedDineInOrder();
 
