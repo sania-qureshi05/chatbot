@@ -40,6 +40,24 @@ describe("POST /api/auth/login", () => {
     expect(res.cookies.get("rms_session")?.value).toBeTruthy();
   });
 
+  it("returns 200 and sets a session cookie for a valid Manager login", async () => {
+    const restaurant = await createRestaurant();
+    await createUser({
+      restaurantId: restaurant.id,
+      email: "manager@demo.rest",
+      password: "correct-password",
+      role: "MANAGER",
+    });
+
+    const res = await POST(
+      loginRequest({ email: "manager@demo.rest", password: "correct-password" }),
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.user).toMatchObject({ email: "manager@demo.rest", role: "MANAGER" });
+    expect(res.cookies.get("rms_session")?.value).toBeTruthy();
+  });
+
   it.each(["CASHIER", "WAITER", "KITCHEN"] as RoleName[])(
     "returns 403 for a %s with correct credentials",
     async (role) => {

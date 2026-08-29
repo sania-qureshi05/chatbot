@@ -109,6 +109,9 @@ export function TablesGrid({ initialSections }: { initialSections: Section[] }) 
             return (
               <button
                 key={table.id}
+                data-testid="table-card"
+                data-table-id={table.id}
+                data-table-status={table.status}
                 onClick={() =>
                   table.status === "AVAILABLE"
                     ? router.push(`/pos?tableId=${table.id}`)

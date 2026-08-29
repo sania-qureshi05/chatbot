@@ -174,4 +174,24 @@ describe("reports", () => {
     const res = await salesRoute(new NextRequest("http://localhost:3000/api/reports/sales"));
     expect(res.status).toBe(401);
   });
+
+  // Kitchen can never actually reach this route in this build (login rejects it — see
+  // app/api/auth/login/route.test.ts), but the RBAC middleware guarding every report
+  // route must still be correct on its own terms, since the roadmap keeps Kitchen in
+  // the role enum "so it can be enabled later" without silently misconfigured guards.
+  it("forbids Kitchen from every financial report route, matching the roadmap's own example", async () => {
+    const restaurant = await createRestaurant();
+    const kitchen = await createUser({
+      restaurantId: restaurant.id,
+      email: "kitchen@demo.rest",
+      password: "correct-password",
+      role: "KITCHEN",
+    });
+    const cookie = `rms_session=${await signSessionToken({ userId: kitchen.id, restaurantId: restaurant.id, role: "KITCHEN" })}`;
+
+    for (const route of [salesRoute, menuRoute, inventoryRoute, pnlRoute]) {
+      const res = await route(req("/api/reports", cookie));
+      expect(res.status).toBe(403);
+    }
+  });
 });

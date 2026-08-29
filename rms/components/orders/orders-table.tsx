@@ -152,6 +152,8 @@ export function OrdersTable({
               orders.map((o) => (
                 <tr
                   key={o.id}
+                  data-testid="order-row"
+                  data-order-id={o.id}
                   onClick={() => router.push(`/orders/${o.id}`)}
                   className="cursor-pointer border-b last:border-0 hover:bg-muted/30"
                 >

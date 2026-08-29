@@ -115,6 +115,8 @@ export function KitchenBoard({ initialOrders }: { initialOrders: KitchenOrder[] 
                   return (
                     <div
                       key={order.id}
+                      data-testid="kitchen-order-card"
+                      data-order-id={order.id}
                       className="rounded-xl p-4 transition-shadow"
                       style={{
                         background: "#1B1F27",

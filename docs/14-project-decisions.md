@@ -5,6 +5,67 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 19 complete: Testing Hardening
+- **Audited existing coverage before adding anything** — this build had already been writing
+  thorough unit/integration tests throughout M7–M18 (195 passing tests across 35 files going
+  in), so the real gaps were narrower than the roadmap's task list first suggested:
+  - `calcTotals`/`linePrice` (billing math), the P&L report's food-cost/gross-profit formula
+    (asserted against known fixture arithmetic), and both Order's and Table's state machines
+    already had dedicated pure-function unit tests plus DB-backed integration tests.
+  - Payment's "state machine" (PENDING → PARTIALLY_PAID/PAID → REFUNDED) isn't a separate
+    `isValidPaymentTransition` pure function like Order/Table have — it's inline conditionals
+    in `recordPayment`/`refundOrder` — but the existing integration tests in
+    `app/api/orders/[id]/payments.test.ts` already exercise every real transition and rejection
+    path (partial, full, split-installment, overpayment, double-settlement, refund on unpaid,
+    refund exceeding paid). Left as-is rather than extracting a redundant abstraction purely to
+    mirror Order/Table's shape — the coverage is already there, the extraction wouldn't add any.
+  - Permission boundaries were already well covered: `checkRole` has an exhaustive unit test
+    across all 5 roles for every `allowedRoles` combination actually used in the app; login
+    already rejects Cashier/Waiter/Kitchen (403) and accepts Owner; Settings already has an
+    explicit Manager-forbidden integration test; Staff already tests Manager's create/deactivate
+    ceiling against Owner/Manager accounts.
+  - Genuine gaps filled: a Manager-success login test (only Owner's success path existed
+    before), and an integration-level test that a Kitchen-role session is forbidden from every
+    `/api/reports/*` route — the roadmap's own literal example ("Kitchen cannot reach financial
+    reports"), now checked at the route level and not just via the pure `checkRole` unit.
+- **Playwright added from scratch** — `@playwright/test`, `playwright.config.ts`
+  (`webServer: { command: "pnpm dev" }`, Chromium pinned to this sandbox's pre-installed browser
+  at `/opt/pw-browsers/chromium-1194`), `e2e/global-setup.ts` (re-seeds the dev DB before the
+  run — the same `pnpm db:seed` used throughout manual smoke testing all build, so the suite
+  always starts from known state: no active orders, every table Available), and
+  `e2e/critical-path.spec.ts` for the one path `12-testing-strategy.md` calls out as must-never-
+  break: Login → Table → Order → Kitchen → Ready → Bill → Payment → Close Table.
+- **The critical path runs entirely as Owner, not Waiter+Kitchen+Cashier in sequence as
+  `12-testing-strategy.md` describes.** That instruction predates (or wasn't reconciled with)
+  the kickoff brief's own scope restriction: Cashier/Waiter/Kitchen stay in the role enum and
+  RBAC middleware for later, but have no UX built and are rejected at login. Owner/Manager
+  operate every station themselves in this build, so Owner is the only way this path is
+  actually reachable — the test reflects that, with a comment explaining the deviation.
+- **Added `data-testid` hooks** (`table-card`, `pos-menu-item`, `kitchen-order-card`,
+  `order-row`) on the four screens the critical path drives through, rather than relying on
+  fragile text/DOM-nesting locators — a small, low-risk addition made specifically to support
+  E2E targeting, with no behavior change.
+- **Real bug caught by the E2E test itself, not manual testing**: the first run timed out
+  waiting for "Mark served" because the Kitchen Display's `advanceItem` PATCH is fire-and-forget
+  from the browser's point of view — `page.click()` only waits for the click to dispatch, not
+  for the app's own `fetch()` to resolve, so navigating to `/orders` immediately after clicking
+  twice aborted the in-flight requests before either transition landed. Fixed by waiting on the
+  actual `PATCH .../status` response before proceeding, rather than the click alone.
+- **Real accessibility bug also caught by the E2E test**, via a browser console warning the
+  vitest suite could never surface (it never renders real DOM): three `<Button render={<Link
+  .../>}>` usages (Orders' "New order", Inventory's "Transactions"/"Manage ingredients") left
+  Base UI's `nativeButton` at its default `true` while rendering as an `<a>`, which strips
+  native button semantics. Fixed by passing `nativeButton={false}` on all three, the fix Base
+  UI's own warning names.
+- **Environment note, not a product decision**: `pkill -f "next dev"` used during manual
+  smoke-testing setup this session was killing its own invoking shell — `pkill -f` matches
+  against a process's full command line, and when the whole multi-line script is passed as one
+  string to the shell, that string itself contains the literal pattern being searched for, so
+  the shell matches itself. Switched to freeing port 3000 by socket (`fuser`/`lsof`) instead of
+  by process-name pattern for any future scripted restarts.
+
+---
+
 ### 2026-08-29 — Serving a dine-in order now auto-triggers Billing
 Requested outside the milestone plan: "a system that is integrated with bills automatically."
 Clarified via options that the intent was auto-triggering billing on order completion — when a

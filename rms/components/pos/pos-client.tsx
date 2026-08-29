@@ -299,6 +299,7 @@ export function PosClient({
               {shown.map((item) => (
                 <button
                   key={item.id}
+                  data-testid="pos-menu-item"
                   onClick={() => tapItem(item)}
                   disabled={!item.isAvailable}
                   className={`rounded-xl border bg-background p-3 text-left hover:border-primary/50 ${

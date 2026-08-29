@@ -27,10 +27,10 @@ export default async function InventoryPage() {
         sub="Stock overview across all raw ingredients"
         right={
           <>
-            <Button size="sm" variant="outline" render={<Link href="/inventory/transactions" />}>
+            <Button size="sm" variant="outline" nativeButton={false} render={<Link href="/inventory/transactions" />}>
               Transactions
             </Button>
-            <Button size="sm" render={<Link href="/inventory/ingredients" />}>
+            <Button size="sm" nativeButton={false} render={<Link href="/inventory/ingredients" />}>
               Manage ingredients
             </Button>
           </>

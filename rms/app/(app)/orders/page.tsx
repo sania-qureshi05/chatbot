@@ -15,7 +15,7 @@ export default async function OrdersPage() {
         title="Orders"
         sub="All orders across dine-in, takeaway, and delivery channels"
         right={
-          <Button size="sm" render={<Link href="/pos" />}>
+          <Button size="sm" nativeButton={false} render={<Link href="/pos" />}>
             New order
           </Button>
         }
