@@ -1,0 +1,17 @@
+# Core backend — enough to run the API in DEMO_MODE with no ML deps installed.
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+pydantic>=2.6.0
+pydantic-settings>=2.2.0
+python-multipart>=0.0.9
+opencv-python-headless>=4.9.0
+Pillow>=10.2.0
+PyYAML>=6.0
+
+# MongoDB (optional — the app runs fine without a reachable Mongo, see DEMO_MODE / in-memory fallback)
+motor>=3.4.0
+pymongo>=4.6.0
+
+# Real inference (only required when DEMO_MODE=false) — see training/requirements-training.txt
+# ultralytics>=8.2.0
+# torch>=2.2.0

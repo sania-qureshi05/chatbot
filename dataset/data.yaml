@@ -1,0 +1,38 @@
+# =============================================================================
+# Room Tidiness Detector - YOLO Dataset Configuration
+# =============================================================================
+# This file tells Ultralytics YOLO where the dataset lives and what classes
+# it contains. Paths are resolved relative to this file's directory unless
+# absolute paths are given.
+#
+# HOW TO USE:
+#   1. Place your images in images/train, images/val, images/test
+#   2. Place matching YOLO-format .txt label files in labels/train, labels/val, labels/test
+#   3. Run: python training/check_dataset.py   to validate everything
+#   4. Run: python training/train.py --data dataset/data.yaml
+#
+# See dataset/README.md for full annotation instructions.
+# =============================================================================
+
+path: .                 # dataset root, relative to this file
+train: images/train
+val: images/val
+test: images/test
+
+# Number of classes
+nc: 5
+
+# Class names (index -> label). Keep this in sync with your annotation tool.
+names:
+  0: bed_sheet
+  1: pillow
+  2: table
+  3: glass
+  4: teacup
+
+# -----------------------------------------------------------------------------
+# Recommended dataset split (adjustable): 70% train / 20% val / 10% test.
+# The split ratio is NOT enforced here - it depends on how you place files into
+# images/train, images/val, images/test. Use training/check_dataset.py to see
+# the actual split of whatever you have placed.
+# -----------------------------------------------------------------------------
