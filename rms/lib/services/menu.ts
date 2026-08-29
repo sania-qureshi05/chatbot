@@ -45,6 +45,15 @@ export async function deleteCategory(restaurantId: string, id: string) {
     where: { id, restaurantId, deletedAt: null },
   });
   if (!category) throw new ServiceError("NOT_FOUND", "Category not found.");
+
+  const itemCount = await prisma.menuItem.count({ where: { categoryId: id, deletedAt: null } });
+  if (itemCount > 0) {
+    throw new ServiceError(
+      "CONFLICT",
+      "Move or remove this category's items first — deleting it would leave them without a category.",
+    );
+  }
+
   return prisma.menuCategory.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 

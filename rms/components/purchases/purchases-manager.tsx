@@ -46,6 +46,7 @@ export function PurchasesManager({
   const [suppliers, setSuppliers] = useState(initialSuppliers);
   const [purchases, setPurchases] = useState(initialPurchases);
   const [addSupplierOpen, setAddSupplierOpen] = useState(false);
+  const [editingSupplier, setEditingSupplier] = useState<SerializedSupplier | null>(null);
   const [newPurchaseOpen, setNewPurchaseOpen] = useState(false);
 
   async function refreshSuppliers() {
@@ -157,16 +158,21 @@ export function PurchasesManager({
                     <td className="px-4 py-2.5 text-muted-foreground">{s.contactName ?? "—"}</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{s.phone ?? "—"}</td>
                     <td className="px-4 py-2.5 text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={async () => {
-                          await fetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
-                          await refreshSuppliers();
-                        }}
-                      >
-                        Remove
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setEditingSupplier(s)}>
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            await fetch(`/api/suppliers/${s.id}`, { method: "DELETE" });
+                            await refreshSuppliers();
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -177,10 +183,22 @@ export function PurchasesManager({
       )}
 
       {addSupplierOpen && (
-        <AddSupplierDialog
+        <SupplierDialog
+          supplier={null}
           onClose={() => setAddSupplierOpen(false)}
-          onCreated={async () => {
+          onSaved={async () => {
             setAddSupplierOpen(false);
+            await refreshSuppliers();
+          }}
+        />
+      )}
+
+      {editingSupplier && (
+        <SupplierDialog
+          supplier={editingSupplier}
+          onClose={() => setEditingSupplier(null)}
+          onSaved={async () => {
+            setEditingSupplier(null);
             await refreshSuppliers();
           }}
         />
@@ -201,38 +219,49 @@ export function PurchasesManager({
   );
 }
 
-function AddSupplierDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const [name, setName] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [phone, setPhone] = useState("");
+function SupplierDialog({
+  supplier,
+  onClose,
+  onSaved,
+}: {
+  supplier: SerializedSupplier | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(supplier?.name ?? "");
+  const [contactName, setContactName] = useState(supplier?.contactName ?? "");
+  const [phone, setPhone] = useState(supplier?.phone ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function submit() {
     setSaving(true);
     setError(null);
-    const res = await fetch("/api/suppliers", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name,
-        contactName: contactName || undefined,
-        phone: phone || undefined,
-      }),
-    });
+    const body = { name, contactName: contactName || undefined, phone: phone || undefined };
+    const res = supplier
+      ? await fetch(`/api/suppliers/${supplier.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      : await fetch("/api/suppliers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
     setSaving(false);
     if (!res.ok) {
       setError((await res.json())?.error?.message ?? "Could not save supplier.");
       return;
     }
-    onCreated();
+    onSaved();
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add supplier</DialogTitle>
+          <DialogTitle>{supplier ? "Edit supplier" : "Add supplier"}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">

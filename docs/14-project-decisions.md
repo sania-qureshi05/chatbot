@@ -5,6 +5,49 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 18 complete: Dashboard polish, plus an editability audit
+- **`getDashboardSummary` now takes `(restaurantId, days)` and returns the full landing
+  aggregate** matching `rms-demo.jsx`'s `Dashboard` component: KPI row, a per-day sales-trend
+  bar chart, per-channel breakdown, top-selling items, low-stock + aging-kitchen-order alerts,
+  and a live-orders list — replacing the M4 stub. No charting library added; the trend is plain
+  divs sized by height percentage, same technique the demo uses. Range is Today/7/14 days
+  (matching the demo's own selector, one fewer option than Reports' Today/7/14/30 since the
+  demo's Dashboard selector itself only offers three).
+- **Requested mid-milestone: an editability audit** — asked to confirm records that should be
+  editable actually are, across the whole app. Found and fixed four real gaps where a create
+  path existed but its matching edit path didn't, or existed in the service/API layer but was
+  never wired into the UI:
+  - **Suppliers** had Create and Remove but no Edit, despite `PATCH /api/suppliers/:id`
+    already existing since M14 — added an Edit action reusing the same dialog for create/edit.
+  - **Menu categories** could only be created, never renamed, despite `updateCategory`/
+    `PATCH /api/menu-categories/:id` existing since M5+M6 — added a Rename control per category.
+  - **Table sections** had no edit or delete path at all — `updateTableSection`/
+    `deleteTableSection` and `PATCH`/`DELETE /api/table-sections/:id` didn't exist yet; added
+    them now, plus a "Manage sections" dialog.
+  - **Tables** could be created but never renamed/recapacitied from the UI, despite
+    `updateTable`/`PATCH /api/tables/:id` existing since M5 — added an inline edit form to the
+    table detail dialog, alongside its existing status control.
+- **`deleteTableSection` can only remove a section with zero `RestaurantTable` rows ever
+  created in it — including soft-deleted ones — not just zero *currently active* ones.**
+  `TableSection` has no `deletedAt` of its own (it's genuinely hard-deleted), while
+  `RestaurantTable.sectionId` is a real foreign key; a soft-deleted table row still satisfies
+  that FK, so the naive "zero non-deleted tables" guard passed but the actual delete then
+  failed on the database's own constraint. Caught by the new test for this endpoint, not by
+  manual smoke testing — the FK violation only surfaces once you soft-delete a table first and
+  then try to delete its section, a two-step sequence a single request-response smoke check
+  doesn't naturally exercise. Fixed by checking every table ever linked to the section, which
+  does mean a section that has ever held a table can never be deleted again — acceptable, since
+  renaming (now available) covers the common case and deletion is only for an empty section
+  created by mistake.
+- **`deleteCategory` now refuses to delete a category that still has active menu items**,
+  a second real bug the audit surfaced along the way (not merely a missing edit path): deleting
+  a category never cascaded to its items, so any item left under a deleted category would
+  silently vanish from the Menu page and POS (both group strictly by the *live* category list)
+  while still existing — and still billable — in the database. Matches the same
+  guard-against-orphaning pattern `deleteTableSection` and `deleteTable` already use.
+
+---
+
 ### 2026-08-29 — Milestone 17 complete: Reports (Audit Log viewer folded in)
 - **Food cost in the P&L report is computed from actual `SALE_DEDUCTION` transactions in
   range, not by recomputing recipe-qty × item-qty from scratch** as `rms-demo.jsx`'s `cogs`

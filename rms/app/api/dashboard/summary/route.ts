@@ -7,5 +7,8 @@ export async function GET(request: NextRequest) {
   const auth = await requireRole(request, ["OWNER", "MANAGER"]);
   if (!auth.ok) return auth.response;
 
-  return apiOk(await getDashboardSummary());
+  const daysParam = request.nextUrl.searchParams.get("days");
+  const days = daysParam && [1, 7, 14].includes(Number(daysParam)) ? Number(daysParam) : 7;
+
+  return apiOk(await getDashboardSummary(auth.session.restaurantId, days));
 }

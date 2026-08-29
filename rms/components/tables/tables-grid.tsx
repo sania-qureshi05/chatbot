@@ -33,6 +33,7 @@ export function TablesGrid({ initialSections }: { initialSections: Section[] }) 
   const [activeSectionId, setActiveSectionId] = useState<string | "all">("all");
   const [addTableOpen, setAddTableOpen] = useState(false);
   const [addSectionOpen, setAddSectionOpen] = useState(false);
+  const [manageSectionsOpen, setManageSectionsOpen] = useState(false);
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +79,14 @@ export function TablesGrid({ initialSections }: { initialSections: Section[] }) 
           </button>
         ))}
         <div className="ml-auto flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setManageSectionsOpen(true)}
+            disabled={sections.length === 0}
+          >
+            Manage sections
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setAddSectionOpen(true)}>
             Add section
           </Button>
@@ -141,6 +150,14 @@ export function TablesGrid({ initialSections }: { initialSections: Section[] }) 
             setAddSectionOpen(false);
             await refresh();
           }}
+        />
+      )}
+
+      {manageSectionsOpen && (
+        <ManageSectionsDialog
+          sections={sections}
+          onClose={() => setManageSectionsOpen(false)}
+          onChanged={refresh}
         />
       )}
 
@@ -217,6 +234,90 @@ function AddSectionDialog({ onClose, onCreated }: { onClose: () => void; onCreat
           <Button className="w-full" disabled={!name.trim() || saving} onClick={submit}>
             Save section
           </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ManageSectionsDialog({
+  sections,
+  onClose,
+  onChanged,
+}: {
+  sections: Section[];
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const [names, setNames] = useState<Record<string, string>>(
+    Object.fromEntries(sections.map((s) => [s.id, s.name])),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  async function rename(sectionId: string) {
+    setSavingId(sectionId);
+    setError(null);
+    const res = await fetch(`/api/table-sections/${sectionId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: names[sectionId] }),
+    });
+    setSavingId(null);
+    if (!res.ok) {
+      const body = await res.json();
+      setError(body?.error?.message ?? "Could not rename section.");
+      return;
+    }
+    await onChanged();
+  }
+
+  async function remove(sectionId: string) {
+    setSavingId(sectionId);
+    setError(null);
+    const res = await fetch(`/api/table-sections/${sectionId}`, { method: "DELETE" });
+    setSavingId(null);
+    if (!res.ok) {
+      const body = await res.json();
+      setError(body?.error?.message ?? "Could not remove section.");
+      return;
+    }
+    await onChanged();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Manage sections</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          {sections.map((s) => (
+            <div key={s.id} className="flex items-center gap-2">
+              <Input
+                value={names[s.id] ?? s.name}
+                onChange={(e) => setNames((prev) => ({ ...prev, [s.id]: e.target.value }))}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={savingId === s.id || !names[s.id]?.trim() || names[s.id] === s.name}
+                onClick={() => rename(s.id)}
+              >
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={savingId === s.id || s.tables.length > 0}
+                onClick={() => remove(s.id)}
+                title={s.tables.length > 0 ? "Move or remove this section's tables first" : undefined}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+          {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
       </DialogContent>
     </Dialog>
@@ -326,6 +427,9 @@ function TableDetailDialog({
   const [status, setStatus] = useState<string>(table.status);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [name, setName] = useState(table.name);
+  const [capacity, setCapacity] = useState(table.capacity);
+  const [detailsSaving, setDetailsSaving] = useState(false);
 
   async function apply() {
     setSaving(true);
@@ -344,6 +448,23 @@ function TableDetailDialog({
     onChanged();
   }
 
+  async function saveDetails() {
+    setDetailsSaving(true);
+    setError(null);
+    const res = await fetch(`/api/tables/${table.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name, capacity }),
+    });
+    setDetailsSaving(false);
+    if (!res.ok) {
+      const body = await res.json();
+      setError(body?.error?.message ?? "Could not update table.");
+      return;
+    }
+    onChanged();
+  }
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -354,7 +475,34 @@ function TableDetailDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="space-y-1.5">
+          <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="table-edit-name">Name</Label>
+                <Input id="table-edit-name" value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="table-edit-capacity">Capacity</Label>
+                <Input
+                  id="table-edit-capacity"
+                  type="number"
+                  min={1}
+                  value={capacity}
+                  onChange={(e) => setCapacity(Number(e.target.value))}
+                />
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              disabled={
+                detailsSaving || !name.trim() || (name === table.name && capacity === table.capacity)
+              }
+              onClick={saveDetails}
+            >
+              Save
+            </Button>
+          </div>
+          <div className="space-y-1.5 border-t pt-3">
             <Label>New status</Label>
             <Select value={status} onValueChange={(value) => value && setStatus(value)}>
               <SelectTrigger className="w-full">
@@ -380,7 +528,7 @@ function TableDetailDialog({
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button className="w-full" disabled={saving || status === table.status} onClick={apply}>
-            Apply
+            Apply status
           </Button>
         </div>
       </DialogContent>

@@ -39,6 +39,43 @@ export async function createTableSection(restaurantId: string, name: string) {
   return prisma.tableSection.create({ data: { restaurantId, name } });
 }
 
+export async function updateTableSection(restaurantId: string, sectionId: string, name: string) {
+  const section = await prisma.tableSection.findFirst({
+    where: { id: sectionId, restaurantId },
+  });
+  if (!section) throw new ServiceError("NOT_FOUND", "Section not found.");
+
+  const existing = await prisma.tableSection.findUnique({
+    where: { restaurantId_name: { restaurantId, name } },
+  });
+  if (existing && existing.id !== sectionId) {
+    throw new ServiceError("CONFLICT", "A section with this name already exists.", {
+      name: "already in use",
+    });
+  }
+
+  return prisma.tableSection.update({ where: { id: sectionId }, data: { name } });
+}
+
+export async function deleteTableSection(restaurantId: string, sectionId: string) {
+  const section = await prisma.tableSection.findFirst({
+    where: { id: sectionId, restaurantId },
+    // Every table ever created in this section, soft-deleted or not: TableSection has
+    // no deletedAt of its own (it's hard-deleted below), and RestaurantTable.sectionId
+    // is a real FK — a soft-deleted table row still references it, so the delete would
+    // fail at the DB level even though listTableSections/listTables no longer show it.
+    include: { tables: true },
+  });
+  if (!section) throw new ServiceError("NOT_FOUND", "Section not found.");
+  if (section.tables.length > 0) {
+    throw new ServiceError(
+      "CONFLICT",
+      "This section has had tables in it and can't be deleted — rename it instead.",
+    );
+  }
+  await prisma.tableSection.delete({ where: { id: sectionId } });
+}
+
 export async function listTables(restaurantId: string, sectionId?: string) {
   return prisma.restaurantTable.findMany({
     where: { restaurantId, deletedAt: null, ...(sectionId ? { sectionId } : {}) },

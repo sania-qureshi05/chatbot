@@ -56,6 +56,7 @@ export function MenuManager({
   const [query, setQuery] = useState("");
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SerializedMenuItem | "new" | null>(null);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
   async function refresh() {
     const [catRes, itemRes] = await Promise.all([
@@ -116,7 +117,15 @@ export function MenuManager({
           if (list.length === 0) return null;
           return (
             <div key={category.id} className="mb-6">
-              <h2 className="mb-2 text-sm font-semibold">{category.name}</h2>
+              <div className="mb-2 flex items-center gap-2">
+                <h2 className="text-sm font-semibold">{category.name}</h2>
+                <button
+                  onClick={() => setEditingCategory(category)}
+                  className="text-xs text-muted-foreground underline hover:text-foreground"
+                >
+                  Rename
+                </button>
+              </div>
               <div className="overflow-auto rounded-xl border bg-card">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -198,7 +207,72 @@ export function MenuManager({
           }}
         />
       )}
+
+      {editingCategory && (
+        <EditCategoryDialog
+          category={editingCategory}
+          onClose={() => setEditingCategory(null)}
+          onSaved={async () => {
+            setEditingCategory(null);
+            await refresh();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function EditCategoryDialog({
+  category,
+  onClose,
+  onSaved,
+}: {
+  category: Category;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(category.name);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submit() {
+    setSaving(true);
+    setError(null);
+    const res = await fetch(`/api/menu-categories/${category.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError((await res.json())?.error?.message ?? "Could not rename category.");
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Rename category</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="category-name">Name</Label>
+            <Input id="category-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <Button
+            className="w-full"
+            disabled={!name.trim() || name === category.name || saving}
+            onClick={submit}
+          >
+            Save
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
