@@ -2,8 +2,25 @@ import { prisma } from "@/lib/prisma";
 import { ServiceError } from "@/lib/serviceError";
 import { writeAuditLog } from "@/lib/services/auditLog";
 import { calcTotals, linePrice, type BillLine } from "@/lib/services/billing";
-import type { Prisma } from "@/lib/generated/prisma/client";
-import type { DiscountType, OrderStatus, OrderType } from "@/lib/generated/prisma/enums";
+import { Prisma } from "@/lib/generated/prisma/client";
+import type {
+  DiscountType,
+  OrderSource,
+  OrderStatus,
+  OrderType,
+  PaymentMethod,
+} from "@/lib/generated/prisma/enums";
+
+const { Decimal } = Prisma;
+
+const ACTIVE_ORDER_STATUSES: OrderStatus[] = [
+  "NEW",
+  "CONFIRMED",
+  "PREPARING",
+  "READY",
+  "SERVED",
+  "HELD",
+];
 
 /** Order state machine per rms-demo.jsx's `transition` map, extended with NEW as the
  * pre-kitchen draft state this build's POS creates before Send to Kitchen (the demo
@@ -311,6 +328,165 @@ export async function sendToKitchen(restaurantId: string, orderId: string) {
     throw new ServiceError("CONFLICT", "Cannot send an empty order to the kitchen.");
   }
   if (!isValidOrderTransition(order.status, "CONFIRMED")) {
+    throw new ServiceError("CONFLICT", `Invalid transition ${order.status} → CONFIRMED.`);
+  }
+
+  return prisma.order.update({
+    where: { id: order.id },
+    data: { status: "CONFIRMED" },
+    include: ORDER_INCLUDE,
+  });
+}
+
+export type OrderListFilters = {
+  status?: OrderStatus | "ACTIVE";
+  orderType?: OrderType;
+  source?: OrderSource;
+  paymentMethod?: PaymentMethod | "UNPAID";
+  dateFrom?: Date;
+  dateTo?: Date;
+};
+
+/** The kickoff's payment-mode-per-order requirement, beyond what rms-demo.jsx's Orders
+ * page itself renders: per-mode totals are summed over the currently filtered order set
+ * (in memory, not a second DB query) exactly like the demo's own bottom summary bar sums
+ * `shown`, not the whole table — so the totals always match what's on screen. */
+export async function listOrders(restaurantId: string, filters: OrderListFilters = {}) {
+  const where: Prisma.OrderWhereInput = {
+    restaurantId,
+    ...(filters.status === "ACTIVE"
+      ? { status: { in: ACTIVE_ORDER_STATUSES } }
+      : filters.status
+        ? { status: filters.status }
+        : {}),
+    ...(filters.orderType ? { orderType: filters.orderType } : {}),
+    ...(filters.source ? { source: filters.source } : {}),
+    ...(filters.dateFrom || filters.dateTo
+      ? {
+          createdAt: {
+            ...(filters.dateFrom ? { gte: filters.dateFrom } : {}),
+            ...(filters.dateTo ? { lte: filters.dateTo } : {}),
+          },
+        }
+      : {}),
+  };
+
+  if (filters.paymentMethod === "UNPAID") {
+    where.payments = { none: { amount: { gt: 0 } } };
+  } else if (filters.paymentMethod) {
+    where.payments = { some: { method: filters.paymentMethod, amount: { gt: 0 } } };
+  }
+
+  const orders = await prisma.order.findMany({
+    where,
+    include: ORDER_INCLUDE,
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+
+  const totalsByMethod = new Map<PaymentMethod, { amount: Prisma.Decimal; count: number }>();
+  for (const order of orders) {
+    for (const payment of order.payments) {
+      if (payment.amount.lte(0)) continue;
+      const entry = totalsByMethod.get(payment.method) ?? { amount: new Decimal(0), count: 0 };
+      entry.amount = entry.amount.add(payment.amount);
+      entry.count += 1;
+      totalsByMethod.set(payment.method, entry);
+    }
+  }
+
+  return {
+    orders,
+    paymentModeTotals: [...totalsByMethod.entries()].map(([method, v]) => ({
+      method,
+      amount: v.amount.toString(),
+      count: v.count,
+    })),
+  };
+}
+
+/** Every valid target of `CANCELLED` (see ORDER_TRANSITIONS) is reachable from here —
+ * notably NOT `READY`, matching rms-demo.jsx's own `transition` allowed-map even though
+ * its OrderDetail UI shows a Cancel button for READY orders too (a UI/logic mismatch in
+ * the demo; this build's Order Detail page only renders Cancel when the transition is
+ * actually valid, so the affordance and the rule agree). */
+export async function cancelOrder(params: {
+  restaurantId: string;
+  orderId: string;
+  actingUserId: string;
+  reason: string;
+}) {
+  const order = await prisma.order.findFirst({
+    where: { id: params.orderId, restaurantId: params.restaurantId },
+  });
+  if (!order) throw new ServiceError("NOT_FOUND", "Order not found.");
+  if (!isValidOrderTransition(order.status, "CANCELLED")) {
+    throw new ServiceError("CONFLICT", `Invalid transition ${order.status} → CANCELLED.`);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: { status: "CANCELLED" },
+      include: ORDER_INCLUDE,
+    });
+    if (order.tableId) {
+      await tx.restaurantTable.update({ where: { id: order.tableId }, data: { status: "AVAILABLE" } });
+    }
+    await writeAuditLog(tx, {
+      userId: params.actingUserId,
+      action: "ORDER_CANCEL",
+      entityType: "Order",
+      entityId: order.id,
+      before: { status: order.status },
+      after: { status: "CANCELLED", reason: params.reason },
+    });
+    return updated;
+  });
+}
+
+/** Only CONFIRMED -> HELD per the transition graph — a HELD order pauses the kitchen
+ * queue without releasing its table (unlike cancelling). */
+export async function holdOrder(params: {
+  restaurantId: string;
+  orderId: string;
+  actingUserId: string;
+  reason: string;
+}) {
+  const order = await prisma.order.findFirst({
+    where: { id: params.orderId, restaurantId: params.restaurantId },
+  });
+  if (!order) throw new ServiceError("NOT_FOUND", "Order not found.");
+  if (!isValidOrderTransition(order.status, "HELD")) {
+    throw new ServiceError("CONFLICT", `Invalid transition ${order.status} → HELD.`);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.order.update({
+      where: { id: order.id },
+      data: { status: "HELD" },
+      include: ORDER_INCLUDE,
+    });
+    await writeAuditLog(tx, {
+      userId: params.actingUserId,
+      action: "ORDER_HOLD",
+      entityType: "Order",
+      entityId: order.id,
+      before: { status: order.status },
+      after: { status: "HELD", reason: params.reason },
+    });
+    return updated;
+  });
+}
+
+/** Resuming isn't itself a sensitive write (only entering HELD is, per holdOrder's audit
+ * entry) so no reason/audit log here — deliberately checks status === "HELD" directly
+ * rather than reusing isValidOrderTransition(status, "CONFIRMED"), since that same target
+ * is also valid from NEW (sendToKitchen's edge) and this endpoint is only the resume path. */
+export async function resumeOrder(restaurantId: string, orderId: string) {
+  const order = await prisma.order.findFirst({ where: { id: orderId, restaurantId } });
+  if (!order) throw new ServiceError("NOT_FOUND", "Order not found.");
+  if (order.status !== "HELD") {
     throw new ServiceError("CONFLICT", `Invalid transition ${order.status} → CONFIRMED.`);
   }
 

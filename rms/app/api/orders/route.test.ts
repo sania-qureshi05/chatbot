@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import { NextRequest } from "next/server";
-import { POST as createOrderRoute } from "@/app/api/orders/route";
+import { GET as listOrdersRoute, POST as createOrderRoute } from "@/app/api/orders/route";
 import { PATCH as patchItemsRoute } from "@/app/api/orders/[id]/items/route";
 import { POST as sendToKitchenRoute } from "@/app/api/orders/[id]/send-to-kitchen/route";
 import { POST as applyDiscountRoute } from "@/app/api/orders/[id]/discount/route";
@@ -248,5 +248,66 @@ describe("orders API — POS flow", () => {
       new NextRequest("http://localhost:3000/api/orders", { method: "POST" }),
     );
     expect(res.status).toBe(401);
+  });
+});
+
+describe("orders API — list + payment mode totals", () => {
+  it("filters by status, orderType, and source, and sums per-mode totals over the filtered set", async () => {
+    const { cookie, restaurant, owner } = await ownerSetup();
+
+    const confirmed = await testDb.order.create({
+      data: {
+        restaurantId: restaurant.id,
+        createdById: owner.id,
+        orderType: "TAKEAWAY",
+        status: "CONFIRMED",
+        total: 300,
+        payments: { create: [{ method: "CASH", amount: 300 }] },
+      },
+    });
+    await testDb.order.create({
+      data: {
+        restaurantId: restaurant.id,
+        createdById: owner.id,
+        orderType: "TAKEAWAY",
+        source: "ZOMATO",
+        externalOrderId: "ZM-1",
+        status: "COMPLETED",
+        total: 500,
+        payments: { create: [{ method: "OTHER", amount: 500 }] },
+      },
+    });
+    const cancelled = await testDb.order.create({
+      data: {
+        restaurantId: restaurant.id,
+        createdById: owner.id,
+        orderType: "TAKEAWAY",
+        status: "CANCELLED",
+        total: 200,
+      },
+    });
+
+    const activeRes = await listOrdersRoute(req("/api/orders?status=ACTIVE", cookie));
+    const activeBody = await activeRes.json();
+    expect(activeBody.data.map((o: { id: string }) => o.id)).toEqual([confirmed.id]);
+
+    const posRes = await listOrdersRoute(req("/api/orders?source=POS", cookie));
+    const posBody = await posRes.json();
+    expect(new Set(posBody.data.map((o: { id: string }) => o.id))).toEqual(
+      new Set([confirmed.id, cancelled.id]),
+    );
+
+    const cashRes = await listOrdersRoute(req("/api/orders?paymentMethod=CASH", cookie));
+    const cashBody = await cashRes.json();
+    expect(cashBody.data).toHaveLength(1);
+    expect(cashBody.paymentModeTotals).toEqual([{ method: "CASH", amount: "300", count: 1 }]);
+
+    const allRes = await listOrdersRoute(req("/api/orders", cookie));
+    const allBody = await allRes.json();
+    expect(allBody.data).toHaveLength(3);
+    const totalsByMethod = Object.fromEntries(
+      allBody.paymentModeTotals.map((t: { method: string; amount: string }) => [t.method, t.amount]),
+    );
+    expect(totalsByMethod).toEqual({ CASH: "300", OTHER: "500" });
   });
 });

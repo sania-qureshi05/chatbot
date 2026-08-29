@@ -5,6 +5,48 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 8 complete: Orders (list/detail, cancel/hold/resume)
+- **`GET /api/orders` also returns `paymentModeTotals`**, per the kickoff's explicit extra
+  requirement ("Orders list shows payment mode(s) per order with filter and per-mode totals") —
+  not something `08-page-specifications.md` or `rms-demo.jsx`'s Orders page spells out as a
+  distinct field, though the demo's Orders page does compute an equivalent bottom summary bar
+  inline from its already-filtered `shown` array. Same approach here: `listOrders` sums
+  `Payment.amount` by method in memory over the query's own result set (not a second DB
+  aggregate query), so the totals shown always match the rows on screen, exactly like the demo's
+  bar sums `shown` and not the full table.
+- **A `resume` endpoint (`POST /api/orders/:id/resume`, HELD → CONFIRMED) was added beyond the
+  roadmap's literal M8 API list** ("status-transition endpoints for cancel/hold"). Holding an
+  order without any way back defeats the point of the state — `rms-demo.jsx`'s own transition
+  map includes `HELD → CONFIRMED`, and the Order Detail page needs a control for it. Not
+  audit-logged or reason-gated, unlike cancel/hold: only *entering* HELD is the sensitive/paused
+  action being explained; returning to normal flow isn't.
+- **Order Detail's Cancel button only renders when `isValidOrderTransition(status, "CANCELLED")`
+  is true — deliberately more conservative than `rms-demo.jsx`'s own OrderDetail**, which shows
+  a Cancel button for any non-`COMPLETED`/`CANCELLED` order including `READY`, even though the
+  demo's own `transition` allowed-map doesn't include `READY → CANCELLED` and would silently
+  reject that click. Docs/schema logic wins here: M7's transition graph (carried over from the
+  demo's own map) is the source of truth, so the UI affordance was fixed to match the rule
+  instead of reproducing the demo's inconsistency.
+- **No "record payment" or "refund" UI in Order Detail yet**, even though `Payment` rows already
+  exist for seeded historical orders and the demo's `OrderDetail` bundles payment recording into
+  the same modal. Payments/refunds are explicit M11 tasks with their own service/API/audit-log
+  requirements (refund is in the kickoff's sensitive-write list); Order Detail for M8 renders
+  existing payments read-only, with a note that recording arrives in M11, rather than
+  half-building that milestone's surface early.
+- **Forward-progression status buttons (CONFIRMED→PREPARING→READY→SERVED→COMPLETED) are not
+  exposed in the M8 UI**, even though `isValidOrderTransition` already validates the whole graph.
+  Those transitions are driven from Kitchen (M9, per-item status advances aggregating into the
+  order status) and from billing/payment completion (M10/M11, `COMPLETED` gated on a fully paid
+  bill) — M8's roadmap tasks are specifically "cancel/hold actions", so only those two (plus the
+  resume completion above) got controls this milestone.
+- **Orders list uses client-side chip filters that re-fetch `GET /api/orders`** on every change
+  (`OrdersTable`'s `refresh`), rather than server-rendered `searchParams` — consistent with the
+  filtering-is-a-DB-round-trip requirement (payment-mode totals must reflect the active filter
+  set) and the existing client-component-with-local-state pattern `TablesGrid`/`MenuManager`
+  already established, rather than introducing a new page-reload-per-filter convention.
+
+---
+
 ### 2026-08-29 — Milestone 7 complete: POS
 - **`POST /api/orders` creates the order in `NEW` status, not `CONFIRMED` directly.**
   `rms-demo.jsx`'s `createOrder` jumps straight to `CONFIRMED` on creation (there is no separate

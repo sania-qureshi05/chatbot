@@ -1,0 +1,284 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { StatusPill } from "@/components/status-pill";
+
+export type SerializedOrderDetail = {
+  id: string;
+  orderType: "DINE_IN" | "TAKEAWAY";
+  source: "POS" | "ZOMATO" | "SWIGGY";
+  externalOrderId: string | null;
+  status: string;
+  paymentStatus: string;
+  subtotal: string;
+  discountType: "PERCENTAGE" | "FIXED" | null;
+  discountValue: string | null;
+  taxAmount: string;
+  serviceCharge: string;
+  roundOff: string;
+  total: string;
+  notes: string | null;
+  createdAt: string;
+  table: { name: string } | null;
+  items: {
+    id: string;
+    quantity: number;
+    unitPrice: string;
+    notes: string | null;
+    status: string;
+    menuItem: { name: string };
+    variant: { name: string } | null;
+    modifiers: { modifier: { name: string } }[];
+  }[];
+  payments: { id: string; method: string; amount: string; referenceNo: string | null }[];
+};
+
+const CHANNEL_LABEL: Record<string, string> = { ZOMATO: "Zomato", SWIGGY: "Swiggy" };
+const CAN_CANCEL = new Set(["NEW", "CONFIRMED", "PREPARING", "SERVED", "HELD"]);
+const inr = (v: string | number) =>
+  `₹${Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export function OrderDetailView({ order: initialOrder }: { order: SerializedOrderDetail }) {
+  const router = useRouter();
+  const [order, setOrder] = useState(initialOrder);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [holdOpen, setHoldOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function resume() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/orders/${order.id}/resume`, { method: "POST" });
+    setBusy(false);
+    if (!res.ok) {
+      setError((await res.json())?.error?.message ?? "Could not resume the order.");
+      return;
+    }
+    const { data } = await res.json();
+    setOrder(data);
+    router.refresh();
+  }
+
+  const discountAmount =
+    order.discountType === "PERCENTAGE"
+      ? Math.min((Number(order.subtotal) * Number(order.discountValue ?? 0)) / 100, Number(order.subtotal))
+      : order.discountType === "FIXED"
+        ? Math.min(Number(order.discountValue ?? 0), Number(order.subtotal))
+        : 0;
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        <StatusPill status={order.status} />
+        <StatusPill status={order.paymentStatus} />
+        {order.source !== "POS" && (
+          <span className="rounded px-1.5 py-0.5 text-xs font-semibold">{CHANNEL_LABEL[order.source]}</span>
+        )}
+        <span className="text-muted-foreground">
+          {order.orderType === "DINE_IN" ? (order.table?.name ?? "—") : "Takeaway"} ·{" "}
+          {new Date(order.createdAt).toLocaleString("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+            day: "numeric",
+            month: "short",
+          })}
+        </span>
+        {order.externalOrderId && (
+          <span className="font-mono text-xs text-muted-foreground">{order.externalOrderId}</span>
+        )}
+      </div>
+
+      {error && <p className="mb-3 text-sm text-destructive">{error}</p>}
+
+      <div className="grid gap-5 md:grid-cols-2">
+        <div>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">Items</div>
+          {order.items.map((line) => (
+            <div key={line.id} className="flex justify-between border-b py-1.5 text-sm last:border-0">
+              <div>
+                <div>
+                  {line.quantity}× {line.menuItem.name}
+                  {line.variant && <span className="text-muted-foreground"> · {line.variant.name}</span>}
+                  {line.modifiers.length > 0 && (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      + {line.modifiers.map((m) => m.modifier.name).join(", ")}
+                    </span>
+                  )}
+                </div>
+                {line.notes && <div className="text-xs text-amber-700">&ldquo;{line.notes}&rdquo;</div>}
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusPill status={line.status} small />
+                <span>{inr(Number(line.unitPrice) * line.quantity)}</span>
+              </div>
+            </div>
+          ))}
+          {order.notes && <div className="mt-2 text-xs text-muted-foreground">Note: {order.notes}</div>}
+
+          <div className="mt-3 space-y-1 text-sm">
+            <Row k="Subtotal" v={inr(order.subtotal)} />
+            {discountAmount > 0 && <Row k="Discount" v={`−${inr(discountAmount)}`} />}
+            <Row k="GST" v={inr(order.taxAmount)} />
+            {Number(order.serviceCharge) > 0 && <Row k="Service charge" v={inr(order.serviceCharge)} />}
+            <Row k="Round off" v={inr(order.roundOff)} />
+            <div className="flex justify-between border-t pt-1 font-semibold">
+              <span>Total</span>
+              <span>{inr(order.total)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">Status</div>
+            <div className="flex flex-wrap gap-2">
+              {order.status === "HELD" && (
+                <Button size="sm" variant="outline" disabled={busy} onClick={resume}>
+                  Resume order
+                </Button>
+              )}
+              {order.status === "CONFIRMED" && (
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => setHoldOpen(true)}>
+                  Hold order
+                </Button>
+              )}
+              {CAN_CANCEL.has(order.status) && (
+                <Button size="sm" variant="destructive" disabled={busy} onClick={() => setCancelOpen(true)}>
+                  Cancel order
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 text-xs font-medium text-muted-foreground">Payments</div>
+            {order.payments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No payments recorded yet — payment recording arrives in Milestone 11.
+              </p>
+            ) : (
+              order.payments.map((p) => (
+                <div key={p.id} className="flex justify-between border-b py-1 text-sm last:border-0">
+                  <span>
+                    {p.method}
+                    {p.referenceNo ? ` · ${p.referenceNo}` : ""}
+                  </span>
+                  <span className={Number(p.amount) < 0 ? "text-destructive" : ""}>{inr(p.amount)}</span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {cancelOpen && (
+        <ReasonDialog
+          title="Cancel order"
+          confirmLabel="Confirm cancellation"
+          destructive
+          onClose={() => setCancelOpen(false)}
+          onConfirm={async (reason) => {
+            setBusy(true);
+            setError(null);
+            const res = await fetch(`/api/orders/${order.id}/cancel`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ reason }),
+            });
+            setBusy(false);
+            if (!res.ok) {
+              setError((await res.json())?.error?.message ?? "Could not cancel the order.");
+              return;
+            }
+            const { data } = await res.json();
+            setOrder(data);
+            setCancelOpen(false);
+            router.refresh();
+          }}
+        />
+      )}
+
+      {holdOpen && (
+        <ReasonDialog
+          title="Hold order"
+          confirmLabel="Confirm hold"
+          onClose={() => setHoldOpen(false)}
+          onConfirm={async (reason) => {
+            setBusy(true);
+            setError(null);
+            const res = await fetch(`/api/orders/${order.id}/hold`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ reason }),
+            });
+            setBusy(false);
+            if (!res.ok) {
+              setError((await res.json())?.error?.message ?? "Could not hold the order.");
+              return;
+            }
+            const { data } = await res.json();
+            setOrder(data);
+            setHoldOpen(false);
+            router.refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex justify-between text-muted-foreground">
+      <span>{k}</span>
+      <span>{v}</span>
+    </div>
+  );
+}
+
+function ReasonDialog({
+  title,
+  confirmLabel,
+  destructive,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="reason">Reason (required, audit-logged)</Label>
+            <Input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+          <Button
+            className="w-full"
+            variant={destructive ? "destructive" : "default"}
+            disabled={reason.trim().length < 3}
+            onClick={() => onConfirm(reason.trim())}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

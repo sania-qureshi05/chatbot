@@ -28,6 +28,25 @@ export const updateOrderItemsSchema = z.object({
   items: z.array(orderItemInputSchema).min(1, "An order must have at least one item."),
 });
 
+export const cancelOrderSchema = z.object({
+  reason: z.string().trim().min(3, "A reason is required (min 3 characters)."),
+});
+
+export const holdOrderSchema = z.object({
+  reason: z.string().trim().min(3, "A reason is required (min 3 characters)."),
+});
+
+export const listOrdersQuerySchema = z.object({
+  status: z
+    .enum(["NEW", "CONFIRMED", "PREPARING", "READY", "SERVED", "COMPLETED", "CANCELLED", "HELD", "ACTIVE"])
+    .optional(),
+  orderType: z.enum(["DINE_IN", "TAKEAWAY"]).optional(),
+  source: z.enum(["POS", "ZOMATO", "SWIGGY"]).optional(),
+  paymentMethod: z.enum(["CASH", "CARD", "UPI", "OTHER", "UNPAID"]).optional(),
+  dateFrom: z.iso.datetime({ offset: true }).optional(),
+  dateTo: z.iso.datetime({ offset: true }).optional(),
+});
+
 export const applyDiscountSchema = z
   .object({
     discountType: z.enum(["PERCENTAGE", "FIXED"]).nullable(),
