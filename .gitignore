@@ -1,0 +1,58 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# --- Node / frontend ---
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+npm-debug.log*
+
+# --- Environment secrets ---
+.env
+backend/.env
+frontend/.env
+
+# --- ML / dataset artifacts (large binaries — regenerate locally) ---
+models/*.pt
+models/*.onnx
+models/training_summary.json
+dataset/images/**/*.jpg
+dataset/images/**/*.jpeg
+dataset/images/**/*.png
+dataset/images/**/*.bmp
+dataset/images/**/*.webp
+dataset/labels/**/*.txt
+dataset/labels/**/*.cache
+dataset/images/**/*.cache
+!dataset/images/**/.gitkeep
+!dataset/labels/**/.gitkeep
+dataset/.resolved_data.yaml
+*.pt
+
+# --- Uploads / generated results (regenerable) ---
+uploads/*
+!uploads/.gitkeep
+results/training/*
+results/validation/*
+results/testing/*
+results/predictions/*
+results/dataset_samples/*
+results/metrics/*
+results/*.png
+!results/**/.gitkeep
+runs/
+
+# --- OS / editor ---
+.DS_Store
+.idea/
+.vscode/
+*.log
