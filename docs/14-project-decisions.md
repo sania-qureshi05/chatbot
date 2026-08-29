@@ -5,6 +5,30 @@ future-you) know *why*, not just *what*. Append new entries at the top; never de
 
 ---
 
+### 2026-08-29 — Milestone 14 complete: Purchases (M13 Suppliers folded in, per the M5+M6
+decision to combine them into one page/milestone stop)
+- **Purchase line items are matched to their `InventoryTransaction` via a DB re-query, not
+  array-index correspondence.** `Purchase.create`'s nested `items: { create: [...] }` doesn't
+  hand back created `PurchaseItem` ids in a guaranteed order (cuid ids, no `orderBy`), so after
+  creating the `Purchase`, `createPurchase` re-queries `purchaseItem.findMany({ where:
+  {purchaseId} })` and builds an `ingredientId → purchaseItemId` map before looping the
+  original `lines` array — correct regardless of what order Postgres happens to return rows in,
+  at the cost of one extra query. Assumes one line per ingredient per purchase (a real
+  restocking form wouldn't list the same ingredient twice); duplicate ingredient ids in one
+  purchase aren't explicitly rejected, just last-write-wins on the map, since the UI never
+  produces that shape (`NewPurchaseDialog`'s "Add line" replaces any existing line for the
+  same ingredient rather than appending a second one).
+- **`costPerUnit` is last-purchase-price-wins, not a weighted average** — matches
+  `rms-demo.jsx`'s `createPurchase` exactly (`costPerUnit: l.unitCost`, an unconditional
+  overwrite). Neither the docs nor the demo define a weighted-average costing model, and
+  introducing one here would be inventing a costing policy the project never asked for.
+- **Suppliers and Purchases share one page (`/purchases`) with a tab switcher**, per the
+  M5+M6 decision log's original call to fold M13 into M14's milestone slot and combine both
+  into the existing "Suppliers & Purchases" nav entry — no new nav item, no separate
+  `/suppliers` page.
+
+---
+
 ### 2026-08-29 — Milestone 12 complete: Inventory
 - **`deductStockForOrder` is a direct port of `prisma/seed.ts`'s own historical-order stock
   deduction** (recipe lookup → sum consumption per ingredient → `Decimal.min(qty,
